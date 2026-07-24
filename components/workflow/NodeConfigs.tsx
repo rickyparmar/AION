@@ -4,9 +4,10 @@ import { GoogleConnectButton } from './GoogleConnectButton';
 import {
     Plus, Trash2, BookOpen, Wrench, Globe, Link2,
     ChevronDown, ChevronRight, BrainCircuit, CheckCircle2,
-    FileSpreadsheet, Zap, RotateCw, FileText, Code2
+    FileSpreadsheet, Zap, RotateCw, FileText, Code2, Upload, FolderOpen
 } from 'lucide-react';
 import { useState, useRef } from 'react';
+import toast from 'react-hot-toast';
 
 // ─── Shared types ──────────────────────────────────────────
 export interface Condition { id: string; leftValue?: string; operator?: string; rightValue?: string }
@@ -1431,15 +1432,141 @@ export function APIConfig({ node, updateNode }: any) {
 export function ToolConfig({ node, updateNode }: any) {
     const config = node.data.config || {};
     const data = config.data || {};
+    const fileInputRef = useRef<HTMLInputElement>(null);
+    const [isUploading, setIsUploading] = useState(false);
+
+    const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+
+        setIsUploading(true);
+        try {
+            const rawPath = (file as any).path;
+
+            const formData = new FormData();
+            formData.append('file', file);
+
+            const res = await fetch('/api/upload-file', {
+                method: 'POST',
+                body: formData,
+            });
+
+            const result = await res.json();
+
+            if (result.success && result.filePath) {
+                const finalPath = rawPath || result.filePath;
+                updateNode({
+                    config: {
+                        ...config,
+                        filePath: finalPath,
+                        data: {
+                            ...data,
+                            filePath: finalPath,
+                            fileName: file.name,
+                            uploadedAt: Date.now()
+                        }
+                    }
+                });
+                toast.success(`Selected file: ${file.name}`);
+            } else if (rawPath) {
+                updateNode({
+                    config: {
+                        ...config,
+                        filePath: rawPath,
+                        data: {
+                            ...data,
+                            filePath: rawPath,
+                            fileName: file.name,
+                            uploadedAt: Date.now()
+                        }
+                    }
+                });
+                toast.success(`Selected file: ${file.name}`);
+            } else {
+                toast.error(result.error || 'Failed to upload file');
+            }
+        } catch (err: any) {
+            console.error('File upload error:', err);
+            toast.error('Error selecting file');
+        } finally {
+            setIsUploading(false);
+            if (fileInputRef.current) {
+                fileInputRef.current.value = '';
+            }
+        }
+    };
+
     return (
-        <div className="space-y-3">
+        <div className="space-y-4">
             <div className="space-y-2">
                 <Label>Tool Type</Label>
                 <Select value={config.actionId || 'file_reader'} onChange={(e: any) => updateNode({ config: { ...config, actionId: e.target.value } })}>
-                    <option value="file_reader">Read File / URL</option><option value="calculator">Calculator</option>
+                    <option value="file_reader">Read File / URL</option>
+                    <option value="calculator">Calculator</option>
                 </Select>
             </div>
-            {config.actionId === 'file_reader' && <div className="space-y-2"><Label>Path / URL</Label><Input placeholder="https://..." value={data.filePath || ''} onChange={(e: any) => updateNode({ config: { ...config, data: { ...data, filePath: e.target.value } } })} /></div>}
+
+            {(config.actionId || 'file_reader') === 'file_reader' && (
+                <div className="space-y-3">
+                    <Label>File Selection</Label>
+                    
+                    {/* Hidden Native File Input */}
+                    <input 
+                        type="file" 
+                        ref={fileInputRef} 
+                        onChange={handleFileChange} 
+                        className="hidden" 
+                    />
+
+                    {/* File Upload Button */}
+                    <button
+                        type="button"
+                        disabled={isUploading}
+                        onClick={() => fileInputRef.current?.click()}
+                        className="w-full flex items-center justify-center gap-2 py-2.5 px-3 bg-violet-600 hover:bg-violet-700 text-white rounded-lg text-xs font-bold transition-all shadow-md active:scale-95 disabled:opacity-50 cursor-pointer"
+                    >
+                        {isUploading ? (
+                            <>
+                                <RotateCw className="w-3.5 h-3.5 animate-spin" />
+                                Processing File...
+                            </>
+                        ) : (
+                            <>
+                                <Upload className="w-3.5 h-3.5" />
+                                {data.filePath ? 'Change File (Open Explorer)' : 'Choose File from Computer'}
+                            </>
+                        )}
+                    </button>
+
+                    {/* Selected File Card */}
+                    {data.fileName && (
+                        <div className="p-2.5 bg-violet-500/10 border border-violet-500/30 rounded-lg flex items-center justify-between text-xs">
+                            <div className="flex items-center gap-2 min-w-0">
+                                <FileText className="w-4 h-4 text-violet-400 shrink-0" />
+                                <div className="min-w-0">
+                                    <p className="font-semibold text-violet-200 truncate">{data.fileName}</p>
+                                    <p className="text-[9px] text-(--muted-fg) truncate font-mono">{data.filePath}</p>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* Path / URL Input Fallback */}
+                    <div className="space-y-1 pt-1">
+                        <Label className="text-[9px] text-(--muted-fg)">Or Enter File Path / Remote URL</Label>
+                        <Input 
+                            placeholder="C:\path\to\file.csv or https://..." 
+                            value={data.filePath || ''} 
+                            onChange={(e: any) => updateNode({ 
+                                config: { 
+                                    ...config, 
+                                    data: { ...data, filePath: e.target.value, fileName: e.target.value.split(/[\\/]/).pop() || '' } 
+                                } 
+                            })} 
+                        />
+                    </div>
+                </div>
+            )}
         </div>
     );
 }

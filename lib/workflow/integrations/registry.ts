@@ -398,11 +398,15 @@ registry.register({
                 let toolsContext = "";
                 if (agentTools && Array.isArray(agentTools)) {
                     for (const tool of agentTools) {
-                        if (tool.type === 'file_reader' && tool.filePath) {
+                        const targetFilePath = tool.filePath || tool.data?.filePath || tool.config?.filePath || tool.config?.data?.filePath;
+                        const toolType = tool.type || tool.actionId || tool.config?.actionId || tool.config?.type;
+
+                        if ((toolType === 'file_reader' || toolType === 'tool' || tool.type === 'tool' || tool.actionId === 'file_reader') && targetFilePath) {
                             try {
                                 let text = "";
-                                if (tool.filePath.startsWith("http://") || tool.filePath.startsWith("https://")) {
-                                    const res = await fetch(tool.filePath);
+                                const filePath = String(targetFilePath);
+                                if (filePath.startsWith("http://") || filePath.startsWith("https://")) {
+                                    const res = await fetch(filePath);
                                     if (res.ok) {
                                         text = await res.text();
                                     }
@@ -410,7 +414,7 @@ registry.register({
                                     if (typeof window === 'undefined') {
                                         try {
                                             const fs = await import("fs");
-                                            const cleanPath = tool.filePath.replace(/^"|"$/g, '');
+                                            const cleanPath = filePath.replace(/^"|"$/g, '');
                                             console.log(`[FILE TOOL] Attempting to read local file: "${cleanPath}"`);
 
                                             if (fs.existsSync(cleanPath)) {
@@ -455,9 +459,9 @@ registry.register({
                                                     }
                                                 } else {
                                                     const rawText = fs.readFileSync(cleanPath, "utf-8");
-                                                    // Smart Truncation: Don't overflow the context on free tiers
-                                                    const limit = 50000; 
-                                                    text = rawText.length > limit ? rawText.substring(0, limit) + "... [Content Truncated]" : rawText;
+                                                    // Smart Model-Aware Truncation: Groq has a 12,000 TPM limit (~3,000 tokens)
+                                                    const limit = 15000; 
+                                                    text = rawText.length > limit ? rawText.substring(0, limit) + "\n... [Content Truncated for rate limits]" : rawText;
                                                     console.log(`[FILE TOOL] Successfully read ${text.length} characters (Original: ${rawText.length}).\n`);
                                                 }
                                             } else {
@@ -473,11 +477,11 @@ registry.register({
 
                                 if (text) {
                                     text = text.replace(/[\u0000-\u0009\u000B-\u001F\u007F-\u009F]/g, ""); // Strip invisible characters
-                                    toolsContext += `\n\n--- Content from ${tool.filePath} ---\n${text.substring(0, 50000)}\n--- End Content ---`;
-                                    console.log(`[FILE TOOL] Added to AI context (${text.substring(0, 50000).length} chars).\n`);
+                                    toolsContext += `\n\n--- Content from ${targetFilePath} ---\n${text.substring(0, 15000)}\n--- End Content ---`;
+                                    console.log(`[FILE TOOL] Added to AI context (${text.substring(0, 15000).length} chars).\n`);
                                 }
                             } catch (err: any) {
-                                console.error(`\n[FILE TOOL] ❌ Exception reading file "${tool.filePath}": ${err.message}\n`);
+                                console.error(`\n[FILE TOOL] ❌ Exception reading file "${targetFilePath}": ${err.message}\n`);
                             }
                         }
                     }
@@ -509,7 +513,7 @@ registry.register({
                 // Construct Prompt
                 let finalSystemPrompt = systemPrompt || "You are a helpful AI assistant.";
                 if (toolsContext) {
-                    finalSystemPrompt += `\n\n### EXTERNAL FILE DATA (CRITICAL SOURCE OF TRUTH)\nUse the following data to answer questions about menu items, prices, or specific restaurant details. If an item is listed here, use its exact name and price. If the user wants to order, confirm against this data:\n${toolsContext}\n\n### CRITICAL INSTRUCTION FOR LISTING:\nIf the user asks to see the menu, list all items, or show what is available, you MUST list ALL items (e.g., all 50 items) present in the external file data from start to finish. Do NOT truncate, summarize, group/omit, or stop listing mid-way. Every single item must be displayed in the list.\n\n`;
+                    finalSystemPrompt += `\n\n### EXTERNAL FILE DATA (PRIMARY SOURCE OF TRUTH)\nUse the following data as your primary knowledge source to answer all user questions (resort name, location, rooms, pricing, amenities, contact, menu items, or details). If an item or detail is listed here, use exact details from this file data:\n${toolsContext}\n\n### CRITICAL INSTRUCTION FOR LISTING:\nIf the user asks to see the menu, list all items, or show what is available, you MUST list ALL items (e.g., all 50 items) present in the external file data from start to finish. Do NOT truncate, summarize, group/omit, or stop listing mid-way. Every single item must be displayed in the list.\n\n`;
                 }
 
                 // 3. Process Knowledge Base (KB)
@@ -654,9 +658,41 @@ registry.register({
                         headers: { "Authorization": `Bearer ${apiKey}`, "Content-Type": "application/json" },
                         body: JSON.stringify(payload)
                     });
-                    if (!response.ok) throw new Error(`Groq Error: ${(await response.json()).error?.message}`);
-                    const data = await response.json();
-                    aiResponseText = data.choices[0].message.content;
+
+                    if (!response.ok) {
+                        const errJson = await response.json().catch(() => ({}));
+                        const errMessage = errJson.error?.message || response.statusText;
+                        
+                        // Self-healing retry if Groq TPM / request too large limit is hit
+                        if (errMessage.includes("Request too large") || errMessage.includes("TPM") || errMessage.includes("tokens per minute")) {
+                            console.warn("⚠️ [GROQ RECOVERY] Groq TPM limit exceeded. Retrying with auto-truncated prompt...");
+                            const truncatedPrompt = finalSystemPrompt.substring(0, 8000) + "\n... [Context truncated for Groq token limits]";
+                            const retryPayload = {
+                                ...payload,
+                                messages: [
+                                    { role: "system", content: truncatedPrompt },
+                                    { role: "user", content: userPrompt || "" }
+                                ]
+                            };
+                            const retryResponse = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+                                method: "POST",
+                                headers: { "Authorization": `Bearer ${apiKey}`, "Content-Type": "application/json" },
+                                body: JSON.stringify(retryPayload)
+                            });
+                            if (retryResponse.ok) {
+                                const retryData = await retryResponse.json();
+                                aiResponseText = retryData.choices[0].message.content;
+                            } else {
+                                const retryErr = await retryResponse.json().catch(() => ({}));
+                                throw new Error(`Groq Error: ${retryErr.error?.message || errMessage}`);
+                            }
+                        } else {
+                            throw new Error(`Groq Error: ${errMessage}`);
+                        }
+                    } else {
+                        const data = await response.json();
+                        aiResponseText = data.choices[0].message.content;
+                    }
 
                 } else if (effectiveProvider === 'openai') {
                     let apiKey = agentModel.apiKey;

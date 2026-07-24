@@ -341,9 +341,16 @@ export class WorkflowRunner {
                     const memoryEdge = incomingEdges.find(e => getHandle(e, 'target') === 'memory');
                     const kbEdges = incomingEdges.filter(e => {
                         const h = getHandle(e, 'target');
-                        return h === 'knowledge' || !h;
+                        const sourceNode = this.nodes.find(n => n.id === e.source_node_id);
+                        const sourceType = String(sourceNode?.type || sourceNode?.config?.originalType || sourceNode?.config?.integrationId || '').toLowerCase();
+                        return h === 'knowledge' || h === 'kb' || sourceType === 'knowledge' || sourceType === 'kb';
                     });
-                    const toolEdges = incomingEdges.filter(e => getHandle(e, 'target') === 'tools');
+                    const toolEdges = incomingEdges.filter(e => {
+                        const h = getHandle(e, 'target');
+                        const sourceNode = this.nodes.find(n => n.id === e.source_node_id);
+                        const sourceType = String(sourceNode?.type || sourceNode?.config?.originalType || sourceNode?.config?.integrationId || '').toLowerCase();
+                        return h === 'tools' || sourceType === 'tool' || sourceType === 'file_reader';
+                    });
                     console.log(`   ✅ Matched: ChatModel=${!!chatModelEdge}, Memory=${!!memoryEdge}, KB=${kbEdges.length}, Tools=${toolEdges.length}`);
 
                     let modelConfig = chatModelEdge ? this.context.nodes[chatModelEdge.source_node_id] : null;

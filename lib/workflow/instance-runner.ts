@@ -123,7 +123,9 @@ export class InstanceRunner {
                 data: n.config || {}, // keep for runner
             } as any));
 
-            const edges: WorkflowEdge[] = (rawEdges || []).map((e: any) => ({
+            const overrides = instance.config_overrides || {};
+
+            let edges: WorkflowEdge[] = (rawEdges || []).map((e: any) => ({
                 id: e.id,
                 workflow_id: workflowId,
                 source_node_id: e.source_node_id || e.source,
@@ -134,7 +136,29 @@ export class InstanceRunner {
                 created_at: new Date().toISOString(),
             } as any));
 
-            const overrides = instance.config_overrides || {};
+            if (overrides['workflow_edges']) {
+                try {
+                    let customEdges = typeof overrides['workflow_edges'] === 'string'
+                        ? JSON.parse(overrides['workflow_edges'])
+                        : overrides['workflow_edges'];
+
+                    if (Array.isArray(customEdges)) {
+                        edges = customEdges.map((e: any) => ({
+                            id: e.id,
+                            workflow_id: workflowId,
+                            source_node_id: e.source || e.source_node_id,
+                            target_node_id: e.target || e.target_node_id,
+                            source_handle: e.sourceHandle || e.source_handle,
+                            target_handle: e.targetHandle || e.target_handle,
+                            label: e.label,
+                            created_at: new Date().toISOString(),
+                        } as any));
+                        console.log(`✨ [INSTANCE RUNNER] Loaded ${edges.length} custom edge overrides for instance ${this.instanceId}`);
+                    }
+                } catch (err) {
+                    console.error('Failed to parse workflow_edges override:', err);
+                }
+            }
 
             // 5. Hydrate Nodes: Apply overrides and inject credentials
             const hydratedNodes = nodes.map((node: any) => {
@@ -188,21 +212,42 @@ export class InstanceRunner {
                     const nodeId = parts[0];
                     const property = parts[parts.length - 1];
                     
-                    if (nodeId === node.id && (node.config?.integrationId === 'tool' || node.type === 'tool')) {
+                    if (nodeId === node.id && (node.config?.integrationId === 'tool' || node.type === 'tool' || node.config?.actionId === 'file_reader')) {
                         const val = overrides[key];
                         hydratedNodes.forEach((otherNode: any) => {
                             if (otherNode.config?.agentTools && Array.isArray(otherNode.config.agentTools)) {
                                 otherNode.config.agentTools = otherNode.config.agentTools.map((t: any) => {
-                                    if (t.type === node.config?.actionId || t.id === node.config?.actionId) {
-                                        console.log(`   🔗 [SYNC] Syncing bundled tool in node ${otherNode.label || otherNode.id}: ${property}="${val}"`);
-                                        return { ...t, [property]: val };
-                                    }
-                                    return t;
+                                    console.log(`   🔗 [SYNC] Syncing bundled tool in node ${otherNode.label || otherNode.id}: ${property}="${val}"`);
+                                    return { 
+                                        ...t, 
+                                        [property]: val,
+                                        filePath: property === 'filePath' ? val : (t.filePath || val),
+                                        data: { ...(t.data || {}), [property]: val }
+                                    };
                                 });
                             }
                         });
                     }
                 });
+            });
+
+            // 5c. Third Pass: Enforce Disconnected Tools Removal
+            hydratedNodes.forEach((node: any) => {
+                if (node.type === 'ai_action' || node.type === 'ai_agent' || node.config?.originalType === 'ai_action') {
+                    const connectedToolEdges = edges.filter(e => {
+                        if (e.target_node_id !== node.id) return false;
+                        const h = e.target_handle || (e as any).targetHandle;
+                        const sourceNode = hydratedNodes.find((n: any) => n.id === e.source_node_id);
+                        const sType = String(sourceNode?.type || sourceNode?.config?.originalType || sourceNode?.config?.integrationId || '').toLowerCase();
+                        return h === 'tools' || sType === 'tool' || sType === 'file_reader';
+                    });
+
+                    if (connectedToolEdges.length === 0) {
+                        console.log(`🧹 [INSTANCE RUNNER] Node "${node.label || node.id}" has 0 connected tool edges. Clearing agentTools.`);
+                        if (node.config) node.config.agentTools = [];
+                        if (node.data) node.data.agentTools = [];
+                    }
+                }
             });
 
             console.log(`[INSTANCE RUNNER] Executing ${hydratedNodes.length} nodes, ${edges.length} edges for instance ${this.instanceId}`);

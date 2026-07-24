@@ -53,6 +53,13 @@ export async function POST(req: NextRequest) {
 
         if (updateErr) throw updateErr;
 
+        // If file path changed, reset memory so old chat history doesn't conflict with new document
+        if (property === 'filePath' || (updates && 'filePath' in updates)) {
+            console.log(`🧹 [SAVE OVERRIDE] File path changed for instance ${instanceId}. Resetting memory session.`);
+            await supabase.from('workflow_memory').delete().eq('instance_id', instanceId);
+            await supabase.from('workflow_sessions').delete().like('session_id', `%${instanceId}%`);
+        }
+
         return NextResponse.json({ success: true, overrides: nextOverrides });
     } catch (error: any) {
         console.error('[SANDBOX SAVE ERROR]', error);

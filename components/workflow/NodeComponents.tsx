@@ -5,7 +5,7 @@ import {
     Cpu, Globe, MessageSquare, GitFork, Database, Upload,
     ArrowRightCircle, Zap, Code2, Clock, Merge, Repeat,
     SlidersHorizontal, Mail, Calendar, FileText,
-    CheckCircle2, XCircle, BrainCircuit, BookOpen, Wrench, RotateCw, Webhook as WebhookIcon
+    CheckCircle2, XCircle, BrainCircuit, BookOpen, Wrench, RotateCw, Webhook as WebhookIcon, Package
 } from 'lucide-react';
 
 // ─── Color Palette per node type ───────────────────────────
@@ -63,6 +63,11 @@ export function CustomNode({ data, selected }: { data: any; selected?: boolean }
             selected && `ring-1 ring-offset-1 ring-offset-[var(--bg)] ring-violet-500 shadow-md ${colors.glow}`,
             !selected && 'hover:shadow-sm hover:border-[var(--muted-fg)]/30',
         )}>
+            {data.isInContainer && (
+                <div className="absolute -top-1.5 -right-1.5 bg-purple-600 text-white p-0.5 rounded-full shadow-md z-10" title="In Container">
+                    <Package className="w-2.5 h-2.5" />
+                </div>
+            )}
             <Handle type="target" position={Position.Top}
                 className={cn(handleStyle, '!bg-[var(--border)] hover:!bg-violet-500')} />
 
