@@ -34,7 +34,7 @@ interface PublishingPanelProps {
 const AVAILABLE_TAGS = [
     'Lead Gen', 'Email', 'Social', 'CRM', 'Support', 'Finance',
     'E-commerce', 'Data', 'AI', 'Telegram', 'Discord', 'Slack',
-    'Google', 'Notion', 'Automation', 'Scheduling', 'Analytics'
+    'Google', 'Notion', 'Automation', 'Scheduling', 'Analytics', 'HR'
 ];
 
 export function PublishingPanel({ isOpen, onClose, workflowName, workflowId, onPublish, onSaveFirst }: PublishingPanelProps) {
@@ -238,6 +238,7 @@ export function PublishingPanel({ isOpen, onClose, workflowName, workflowId, onP
                                         className="w-full bg-[var(--muted)] border border-[var(--border)] rounded-xl px-4 py-3 text-sm focus:ring-2 ring-primary-500/20 outline-none appearance-none cursor-pointer"
                                     >
                                         <option>Utility</option>
+                                        <option>HR</option>
                                         <option>Lead Gen</option>
                                         <option>Social Media</option>
                                         <option>E-commerce</option>

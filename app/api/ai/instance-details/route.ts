@@ -65,18 +65,48 @@ export async function GET(req: NextRequest) {
 
         let requiredIntegrations: string[] = [];
 
-        if (nodes.length > 0) {
+        const overrides = (instance.config_overrides as Record<string, any>) || {};
+        let activeNodes = [...nodes];
+        const workflowNodesOverride = overrides['workflow_nodes'] ?? overrides[`${instance.id}.workflow_nodes`];
+        if (workflowNodesOverride) {
+            try {
+                let customNodes = typeof workflowNodesOverride === 'string'
+                    ? JSON.parse(workflowNodesOverride)
+                    : workflowNodesOverride;
+                if (Array.isArray(customNodes)) {
+                    activeNodes = customNodes.map((n: any) => ({
+                        id: n.id || 'custom',
+                        label: n.data?.label || n.label || '',
+                        position_x: n.position?.x || 0,
+                        position_y: n.position?.y || 0,
+                        type: n.data?.type || n.type,
+                        config: n.data?.config || n.config || {}
+                    }));
+                }
+            } catch (e) {}
+        }
+
+        const CREDENTIAL_FREE_INTEGRATIONS = new Set([
+            'cron', 'webhook', 'form', 'form_trigger', 'if_else', 'switch', 'filter',
+            'parallel', 'condition_group', 'loop', 'retry', 'merge', 'code',
+            'set_variable', 'delay', 'tool', 'crm_capture', 'memory', 'data_scraping',
+            'api', 'arxiv_radar', 'security_audit', 'market_pulse', 'geo_climate', 'seismic_monitor',
+        ]);
+
+        if (activeNodes.length > 0) {
             const integrationTypes = new Set<string>();
 
-            for (const node of nodes) {
+            for (const node of activeNodes) {
                 const nodeConfig = (node.config as any) || {};
                 const nodeType = (nodeConfig.rfType || nodeConfig.originalType || node.type || '').toLowerCase();
                 const explicitType = nodeConfig.integrationId;
 
-                if (explicitType) integrationTypes.add(explicitType);
+                if (explicitType && !CREDENTIAL_FREE_INTEGRATIONS.has(explicitType)) {
+                    integrationTypes.add(explicitType);
+                }
 
                 // Check common service types in node type strings
-                if (nodeType.includes('google') || nodeType.includes('sheet')) integrationTypes.add('google_sheets');
+                if (nodeType.includes('google') || nodeType.includes('sheet') || nodeType.includes('docs')) integrationTypes.add('google_sheets');
                 if (nodeType.includes('gemini') || nodeType.includes('ai_agent')) integrationTypes.add('google_gemini');
                 if (nodeType.includes('telegram')) integrationTypes.add('telegram');
                 if (nodeType.includes('discord')) integrationTypes.add('discord');

@@ -5,7 +5,8 @@ import {
     Cpu, Globe, MessageSquare, GitFork, Database, Upload,
     ArrowRightCircle, Zap, Code2, Clock, Merge, Repeat,
     SlidersHorizontal, Mail, Calendar, FileText,
-    CheckCircle2, XCircle, BrainCircuit, BookOpen, Wrench, RotateCw, Webhook as WebhookIcon, Package
+    CheckCircle2, XCircle, BrainCircuit, BookOpen, Wrench, RotateCw, Webhook as WebhookIcon, Package,
+    ShieldAlert, TrendingUp, CloudSun, Activity
 } from 'lucide-react';
 
 // ─── Color Palette per node type ───────────────────────────
@@ -25,6 +26,19 @@ export const nodeColors: Record<string, { bg: string; border: string; icon: stri
     memory: { bg: 'bg-yellow-500/10', border: 'border-yellow-500/40', icon: 'text-yellow-400', glow: 'shadow-yellow-500/20' },
     tool: { bg: 'bg-cyan-500/10', border: 'border-cyan-500/40', icon: 'text-cyan-400', glow: 'shadow-cyan-500/20' },
     data_scraping: { bg: 'bg-teal-500/10', border: 'border-teal-500/40', icon: 'text-teal-400', glow: 'shadow-teal-500/20' },
+    google_docs: { bg: 'bg-blue-500/10', border: 'border-blue-500/40', icon: 'text-blue-400', glow: 'shadow-blue-500/20' },
+    google_sheets: { bg: 'bg-emerald-500/10', border: 'border-emerald-500/40', icon: 'text-emerald-400', glow: 'shadow-emerald-500/20' },
+    google_calendar: { bg: 'bg-sky-500/10', border: 'border-sky-500/40', icon: 'text-sky-400', glow: 'shadow-sky-500/20' },
+    google_gmail: { bg: 'bg-red-500/10', border: 'border-red-500/40', icon: 'text-red-400', glow: 'shadow-red-500/20' },
+    google_gmail_trigger: { bg: 'bg-red-500/10', border: 'border-red-500/40', icon: 'text-red-400', glow: 'shadow-red-500/20' },
+    discord: { bg: 'bg-indigo-500/10', border: 'border-indigo-500/40', icon: 'text-indigo-400', glow: 'shadow-indigo-500/20' },
+    slack: { bg: 'bg-fuchsia-500/10', border: 'border-fuchsia-500/40', icon: 'text-fuchsia-400', glow: 'shadow-fuchsia-500/20' },
+    notion: { bg: 'bg-slate-500/10', border: 'border-slate-500/40', icon: 'text-slate-400', glow: 'shadow-slate-500/20' },
+    arxiv_radar: { bg: 'bg-amber-500/10', border: 'border-amber-500/40', icon: 'text-amber-400', glow: 'shadow-amber-500/20' },
+    security_audit: { bg: 'bg-rose-500/10', border: 'border-rose-500/40', icon: 'text-rose-400', glow: 'shadow-rose-500/20' },
+    market_pulse: { bg: 'bg-emerald-500/10', border: 'border-emerald-500/40', icon: 'text-emerald-400', glow: 'shadow-emerald-500/20' },
+    geo_climate: { bg: 'bg-sky-500/10', border: 'border-sky-500/40', icon: 'text-sky-400', glow: 'shadow-sky-500/20' },
+    seismic_monitor: { bg: 'bg-orange-500/10', border: 'border-orange-500/40', icon: 'text-orange-400', glow: 'shadow-orange-500/20' },
 };
 
 export const nodeIcons: Record<string, any> = {
@@ -34,15 +48,19 @@ export const nodeIcons: Record<string, any> = {
     code: Code2, delay: Clock, merge: Merge, loop: Repeat,
     set_variable: SlidersHorizontal, chat_model: Cpu, memory: Database, tool: WebhookIcon,
     data_scraping: Globe,
+    google_docs: FileText, google_sheets: FileText, google_calendar: Calendar, google_gmail: Mail, google_gmail_trigger: Mail,
+    discord: MessageSquare, slack: MessageSquare, notion: FileText,
+    arxiv_radar: BookOpen, security_audit: ShieldAlert, market_pulse: TrendingUp,
+    geo_climate: CloudSun, seismic_monitor: Activity,
 };
 
 const handleStyle = '!w-3 !h-3 !border-2 !border-[var(--card)] hover:!scale-125 transition-transform';
 
 // ─── Standard Node ──────────────────────────────────────────
 export function CustomNode({ data, selected }: { data: any; selected?: boolean }) {
-    const colors = nodeColors[data.type] || nodeColors.input;
-    const Icon = nodeIcons[data.type] || MessageSquare;
-    const integrationId = data.config?.integrationId;
+    const integrationId = data.config?.integrationId || data.type;
+    const colors = nodeColors[integrationId] || nodeColors[data.type] || nodeColors.input;
+    const Icon = nodeIcons[integrationId] || nodeIcons[data.type] || MessageSquare;
 
     // Sub-label for integration
     const integrationLabel: Record<string, string> = {
@@ -53,6 +71,11 @@ export function CustomNode({ data, selected }: { data: any; selected?: boolean }
         if_else: 'IF/ELSE', switch: 'Switch', filter: 'Filter', parallel: 'Parallel', condition_group: 'Condition Group', loop: 'Loop', delay: 'Delay', code: 'Code',
         set_variable: 'Set Var', merge: 'Merge', transform: 'Transform',
         data_scraping: 'Data & Scraping',
+        arxiv_radar: 'ArXiv Research (Free)',
+        security_audit: 'OSV + GitHub Audit (Free)',
+        market_pulse: 'HN Market Pulse (Free)',
+        geo_climate: 'Weather & AQI Radar (Free)',
+        seismic_monitor: 'USGS Seismic Feed (Free)',
     };
 
     return (

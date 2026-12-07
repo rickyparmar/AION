@@ -29,7 +29,7 @@ import {
 import Link from 'next/link';
 import { cn } from '@/lib/utils';
 
-const categories = ['All', 'Lead Gen', 'Social Media', 'E-commerce', 'Utility', 'SaaS Sync', 'Support', 'Finance'];
+const categories = ['All', 'HR', 'Lead Gen', 'Social Media', 'E-commerce', 'Utility', 'SaaS Sync', 'Support', 'Finance'];
 
 const SORT_OPTIONS = [
     { value: 'newest', label: 'Newest' },
@@ -40,6 +40,7 @@ const SORT_OPTIONS = [
 ];
 
 const categoryColors: Record<string, { color: string; bg: string; accent: string }> = {
+    'HR': { color: 'text-teal-400', bg: 'bg-teal-500/10', accent: 'border-teal-500/30' },
     'Lead Gen': { color: 'text-sky-400', bg: 'bg-sky-500/10', accent: 'border-sky-500/30' },
     'Social Media': { color: 'text-violet-400', bg: 'bg-violet-500/10', accent: 'border-violet-500/30' },
     'E-commerce': { color: 'text-pink-400', bg: 'bg-pink-500/10', accent: 'border-pink-500/30' },
@@ -50,6 +51,7 @@ const categoryColors: Record<string, { color: string; bg: string; accent: string
 };
 
 const categoryIcons: Record<string, React.ComponentType<{ className?: string }>> = {
+    'HR': Users,
     'Lead Gen': Globe,
     'Social Media': MessageCircle,
     'E-commerce': Package,

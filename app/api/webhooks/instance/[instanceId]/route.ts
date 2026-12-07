@@ -78,15 +78,22 @@ export async function POST(
         // 3. Run the instance
         const runner = new InstanceRunner(instanceId, instance.buyer_id);
 
-        // Let's format telegram trigger data if it's from Telegram
+        // Let's format telegram trigger data if it's from Telegram (including document attachments)
         let formattedTriggerData = typedTriggerData;
-        if (typedTriggerData.message) {
+        const tgMsg = typedTriggerData.message || typedTriggerData.edited_message;
+        if (tgMsg) {
+            const doc = tgMsg.document || null;
             formattedTriggerData = {
-                chat_id: typedTriggerData.message.chat?.id,
-                text: typedTriggerData.message.text,
-                username: typedTriggerData.message.from?.first_name,
-                is_bot: typedTriggerData.message.from?.is_bot || false,
+                chat_id: tgMsg.chat?.id,
+                text: tgMsg.text || tgMsg.caption || (doc ? `[Document: ${doc.file_name || 'file'}]` : ''),
+                username: tgMsg.from?.first_name,
+                is_bot: tgMsg.from?.is_bot || false,
                 update_id: typedTriggerData.update_id,
+                document: doc,
+                file_id: doc?.file_id || null,
+                file_name: doc?.file_name || null,
+                mime_type: doc?.mime_type || null,
+                file_size: doc?.file_size || null,
                 raw: typedTriggerData
             };
         }

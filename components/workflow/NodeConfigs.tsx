@@ -64,8 +64,9 @@ export function ModelSelector({ value, onChange, integrationId }: { value: strin
             ]
             : integrationId === 'groq'
                 ? [
-                    { id: 'llama-3.3-70b-versatile', name: 'Llama 3.3 70B', desc: 'State-of-the-art (Best)' },
-                    { id: 'llama-3.1-8b-instant', name: 'Llama 3.1 8B', desc: 'Ultra-fast (Speed)' },
+                    { id: 'qwen/qwen3.8-27b', name: 'Qwen 3.8 27B (Recommended)', desc: '⚡ Fast, Balanced & Active on Groq' },
+                    { id: 'openai/gpt-oss-20b', name: 'GPT-OSS 20B', desc: '🚀 High-Speed Reasoning & High Quota' },
+                    { id: 'openai/gpt-oss-120b', name: 'GPT-OSS 120B', desc: '🧠 Flagship Open-Weights Reasoning on Groq' },
                 ]
                 : [];
 
@@ -105,6 +106,7 @@ export function AIAgentConfig({ node, updateNode }: { node: { data: { config?: R
         userPrompt?: string;
         knowledgeBase?: string;
         knowledgeText?: string;
+        jobDescription?: string;
     };
     const tools: string[] = data.tools || [];
 
@@ -168,12 +170,24 @@ export function AIAgentConfig({ node, updateNode }: { node: { data: { config?: R
                     <ModelSelector
                         integrationId={(config.integrationId as string) || 'google_gemini'}
                         value={data.model || (
-                            config.integrationId === 'groq' ? 'llama-3.3-70b-versatile' :
+                            config.integrationId === 'groq' ? 'qwen/qwen3.8-27b' :
                                 config.integrationId === 'openai' ? 'openai/gpt-oss-120b' :
                                     'gemini-2.0-flash'
                         )}
                         onChange={(model) => updateData({ model })}
                     />
+                )}
+
+                {(data.jobDescription !== undefined || config.jobDescription !== undefined) && (
+                    <div className="space-y-1 pt-2">
+                        <Label className="text-emerald-400">Job Description (Configurable)</Label>
+                        <Textarea
+                            className="h-20 py-1 border-emerald-500/30"
+                            placeholder="Junior Full-Stack Developer: React, TypeScript, Node.js..."
+                            value={String(data.jobDescription ?? config.jobDescription ?? '')}
+                            onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => updateData({ jobDescription: e.target.value })}
+                        />
+                    </div>
                 )}
 
                 <div className="space-y-1 pt-2">
@@ -228,7 +242,9 @@ export function SwitchConfig({ node, updateNode }: { node: { data: { config?: Re
         { value: 'equals', label: '= equals' },
         { value: 'not_equals', label: '≠ not equals' },
         { value: 'greater_than', label: '> greater than' },
+        { value: 'greater_than_or_equal', label: '>= greater or equal' },
         { value: 'less_than', label: '< less than' },
+        { value: 'less_than_or_equal', label: '<= less or equal' },
         { value: 'contains', label: '⊃ contains' },
         { value: 'not_contains', label: '⊅ not contains' },
         { value: 'starts_with', label: '↦ starts with' },
@@ -334,7 +350,9 @@ export function IfElseConfig({ node, updateNode }: { node: { data: { config?: Re
         { value: 'equals', label: '= equals' },
         { value: 'not_equals', label: '≠ not equals' },
         { value: 'greater_than', label: '> greater than' },
+        { value: 'greater_than_or_equal', label: '>= greater or equal' },
         { value: 'less_than', label: '< less than' },
+        { value: 'less_than_or_equal', label: '<= less or equal' },
         { value: 'contains', label: '⊃ contains' },
         { value: 'not_contains', label: '⊅ not contains' },
         { value: 'starts_with', label: '↦ starts with' },
@@ -379,7 +397,9 @@ export function FilterConfig({ node, updateNode }: { node: { data: { config?: Re
         { value: 'equals', label: '= equals' },
         { value: 'not_equals', label: '≠ not equals' },
         { value: 'greater_than', label: '> greater than' },
+        { value: 'greater_than_or_equal', label: '>= greater or equal' },
         { value: 'less_than', label: '< less than' },
+        { value: 'less_than_or_equal', label: '<= less or equal' },
         { value: 'contains', label: '⊃ contains' },
         { value: 'not_contains', label: '⊅ not contains' },
         { value: 'starts_with', label: '↦ starts with' },
@@ -518,7 +538,9 @@ export function ConditionGroupConfig({ node, updateNode }: { node: { data: { con
         { value: 'equals', label: '= equals' },
         { value: 'not_equals', label: '≠ not equals' },
         { value: 'greater_than', label: '> greater than' },
+        { value: 'greater_than_or_equal', label: '>= greater or equal' },
         { value: 'less_than', label: '< less than' },
+        { value: 'less_than_or_equal', label: '<= less or equal' },
         { value: 'contains', label: '⊃ contains' },
         { value: 'not_contains', label: '⊅ not contains' },
         { value: 'starts_with', label: '↦ starts with' },
@@ -916,7 +938,7 @@ export function AIConfig({ node, updateNode }: { node: { data: { config?: Record
                 </Select>
             </div>
             {integrationId !== 'openrouter' && (
-                <ModelSelector integrationId={integrationId as string} value={data.model as string || (integrationId === 'groq' ? 'llama-3.3-70b-versatile' : integrationId === 'openai' ? 'openai/gpt-oss-120b' : 'gemini-2.0-flash')} onChange={(model) => updateData({ model })} />
+                <ModelSelector integrationId={integrationId as string} value={data.model as string || (integrationId === 'groq' ? 'qwen/qwen3.8-27b' : integrationId === 'openai' ? 'openai/gpt-oss-120b' : 'gemini-2.0-flash')} onChange={(model) => updateData({ model })} />
             )}
             <div className="space-y-2"><Label>API Key</Label><Input type="password" placeholder="Key..." value={data.apiKey as string || ''} onChange={(e: any) => updateData({ apiKey: e.target.value })} /></div>
             <div className="space-y-2"><Label>System Prompt</Label><Textarea className="h-20" value={data.systemPrompt as string || ''} onChange={(e: any) => updateData({ systemPrompt: e.target.value })} /></div>
@@ -1508,6 +1530,68 @@ export function ToolConfig({ node, updateNode }: any) {
 
             {(config.actionId || 'file_reader') === 'file_reader' && (
                 <div className="space-y-3">
+                    {config.ephemeralInMemory || data.ephemeralInMemory ? (
+                        <div className="space-y-2.5">
+                            <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-[10px] text-emerald-300">
+                                In-Memory Privacy Mode: Downloads Telegram attachments via `getFile` or reads local test files strictly in RAM (never stored).
+                            </div>
+                            <div className="space-y-1">
+                                <Label>Telegram File ID (or Variable)</Label>
+                                <Input
+                                    placeholder="{{Telegram Resume Trigger.file_id}}"
+                                    value={data.fileId ?? config.fileId ?? ''}
+                                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => updateNode({ config: { ...config, data: { ...data, fileId: e.target.value } } })}
+                                />
+                            </div>
+                            <input
+                                type="file"
+                                accept=".pdf,.docx,.txt"
+                                ref={fileInputRef}
+                                onChange={(e) => {
+                                    const file = e.target.files?.[0];
+                                    if (!file) return;
+                                    const reader = new FileReader();
+                                    reader.onload = () => {
+                                        const base64 = typeof reader.result === 'string' ? reader.result : '';
+                                        updateNode({
+                                            config: {
+                                                ...config,
+                                                data: {
+                                                    ...data,
+                                                    inlineBase64: base64,
+                                                    fileName: file.name,
+                                                    mimeType: file.type,
+                                                    inlineText: '',
+                                                },
+                                            },
+                                        });
+                                        toast.success(`Loaded "${file.name}" into memory (not saved to disk)`);
+                                    };
+                                    reader.readAsDataURL(file);
+                                    if (fileInputRef.current) fileInputRef.current.value = '';
+                                }}
+                                className="hidden"
+                            />
+                            <button
+                                type="button"
+                                onClick={() => fileInputRef.current?.click()}
+                                className="w-full flex items-center justify-center gap-2 py-2 px-3 bg-cyan-600 hover:bg-cyan-500 text-white rounded-lg text-xs font-bold transition-all cursor-pointer"
+                            >
+                                <Upload className="w-3.5 h-3.5" />
+                                {data.fileName ? `Loaded: ${data.fileName}` : 'Test PDF / DOCX in Memory'}
+                            </button>
+                            <div className="space-y-1">
+                                <Label>Optional Test Text (Local Demo)</Label>
+                                <Textarea
+                                    className="h-20 text-[10px]"
+                                    placeholder="Paste sample resume text for quick test (optional)..."
+                                    value={data.inlineText ?? config.inlineText ?? ''}
+                                    onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => updateNode({ config: { ...config, data: { ...data, inlineText: e.target.value, inlineBase64: '' } } })}
+                                />
+                            </div>
+                        </div>
+                    ) : (
+                        <>
                     <Label>File Selection</Label>
                     
                     {/* Hidden Native File Input */}
@@ -1565,6 +1649,8 @@ export function ToolConfig({ node, updateNode }: any) {
                             })} 
                         />
                     </div>
+                        </>
+                    )}
                 </div>
             )}
         </div>
@@ -1935,6 +2021,206 @@ export function FormTriggerConfig({ node, updateNode, workflowId }: { node: { id
                     </div>
                 </div>
             </Section>
+        </div>
+    );
+}
+
+// ─── Free Public Intelligence Configs ────────────────────────────
+export function ArxivRadarConfig({ node, updateNode }: any) {
+    const config = node.data.config || {};
+    const data = config.data || {};
+    const updateData = (fields: any) =>
+        updateNode({ config: { ...config, integrationId: 'arxiv_radar', actionId: 'search_papers', data: { ...data, ...fields } } });
+
+    return (
+        <div className="space-y-3">
+            <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/20 text-[10px] text-amber-300">
+                Free Live Academic API (`export.arxiv.org`) — No API key required.
+            </div>
+            <div className="space-y-1.5">
+                <Label>Research Topic / Query</Label>
+                <Input
+                    placeholder="e.g. agentic ai, langchain, {{trigger.text}}"
+                    value={data.query ?? config.query ?? ''}
+                    onChange={(e: any) => updateData({ query: e.target.value })}
+                />
+            </div>
+            <div className="space-y-1.5">
+                <Label>Fallback Topic (if trigger empty)</Label>
+                <Input
+                    placeholder="langchain"
+                    value={data.defaultQuery ?? config.defaultQuery ?? 'langchain'}
+                    onChange={(e: any) => updateData({ defaultQuery: e.target.value })}
+                />
+            </div>
+            <div className="space-y-1.5">
+                <Label>Max Papers (1 - 10)</Label>
+                <Input
+                    type="number"
+                    min={1}
+                    max={10}
+                    value={data.maxResults ?? config.maxResults ?? 4}
+                    onChange={(e: any) => updateData({ maxResults: Number(e.target.value) || 4 })}
+                />
+            </div>
+        </div>
+    );
+}
+
+export function SecurityAuditConfig({ node, updateNode }: any) {
+    const config = node.data.config || {};
+    const data = config.data || {};
+    const updateData = (fields: any) =>
+        updateNode({ config: { ...config, integrationId: 'security_audit', actionId: 'scan_package', data: { ...data, ...fields } } });
+
+    return (
+        <div className="space-y-3">
+            <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/20 text-[10px] text-rose-300">
+                Free Live CVE & GitHub Audit (`osv.dev` + `api.github.com`) — Zero cost, no key needed.
+            </div>
+            <div className="space-y-1.5">
+                <Label>Package or Repo Keyword</Label>
+                <Input
+                    placeholder="e.g. next, fastapi, {{trigger.text}}"
+                    value={data.packageName ?? config.packageName ?? ''}
+                    onChange={(e: any) => updateData({ packageName: e.target.value })}
+                />
+            </div>
+            <div className="space-y-1.5">
+                <Label>Package Ecosystem</Label>
+                <Select
+                    value={data.ecosystem ?? config.ecosystem ?? 'Auto'}
+                    onChange={(e: any) => updateData({ ecosystem: e.target.value })}
+                >
+                    <option value="Auto">Auto (npm + PyPI)</option>
+                    <option value="npm">npm (JavaScript / Node.js)</option>
+                    <option value="PyPI">PyPI (Python)</option>
+                    <option value="Go">Go</option>
+                    <option value="Maven">Maven (Java)</option>
+                    <option value="crates.io">crates.io (Rust)</option>
+                </Select>
+            </div>
+            <div className="space-y-1.5">
+                <Label>Fallback Package (if trigger empty)</Label>
+                <Input
+                    placeholder="next"
+                    value={data.defaultQuery ?? config.defaultQuery ?? 'next'}
+                    onChange={(e: any) => updateData({ defaultQuery: e.target.value })}
+                />
+            </div>
+        </div>
+    );
+}
+
+export function MarketPulseConfig({ node, updateNode }: any) {
+    const config = node.data.config || {};
+    const data = config.data || {};
+    const updateData = (fields: any) =>
+        updateNode({ config: { ...config, integrationId: 'market_pulse', actionId: 'hn_search', data: { ...data, ...fields } } });
+
+    return (
+        <div className="space-y-3">
+            <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-[10px] text-emerald-300">
+                Free Live Developer & Startup Pulse (`hn.algolia.com`) — No API key required.
+            </div>
+            <div className="space-y-1.5">
+                <Label>Market / Tech Keyword</Label>
+                <Input
+                    placeholder="e.g. nextjs, mcp, {{trigger.text}}"
+                    value={data.query ?? config.query ?? ''}
+                    onChange={(e: any) => updateData({ query: e.target.value })}
+                />
+            </div>
+            <div className="space-y-1.5">
+                <Label>Fallback Keyword (if trigger empty)</Label>
+                <Input
+                    placeholder="langchain"
+                    value={data.defaultQuery ?? config.defaultQuery ?? 'langchain'}
+                    onChange={(e: any) => updateData({ defaultQuery: e.target.value })}
+                />
+            </div>
+            <div className="space-y-1.5">
+                <Label>Max Stories (1 - 10)</Label>
+                <Input
+                    type="number"
+                    min={1}
+                    max={10}
+                    value={data.limit ?? config.limit ?? 5}
+                    onChange={(e: any) => updateData({ limit: Number(e.target.value) || 5 })}
+                />
+            </div>
+        </div>
+    );
+}
+
+export function GeoClimateConfig({ node, updateNode }: any) {
+    const config = node.data.config || {};
+    const data = config.data || {};
+    const updateData = (fields: any) =>
+        updateNode({ config: { ...config, integrationId: 'geo_climate', actionId: 'analyze_city', data: { ...data, ...fields } } });
+
+    return (
+        <div className="space-y-3">
+            <div className="p-2.5 rounded-lg bg-sky-500/10 border border-sky-500/20 text-[10px] text-sky-300">
+                Free Live Weather & Air Quality (`open-meteo.com`) — No API key required.
+            </div>
+            <div className="space-y-1.5">
+                <Label>City / Location</Label>
+                <Input
+                    placeholder="e.g. Mumbai, Tokyo, London, {{trigger.text}}"
+                    value={data.city ?? config.city ?? ''}
+                    onChange={(e: any) => updateData({ city: e.target.value })}
+                />
+            </div>
+            <div className="space-y-1.5">
+                <Label>Fallback City (if trigger empty)</Label>
+                <Input
+                    placeholder="Mumbai"
+                    value={data.defaultQuery ?? config.defaultQuery ?? 'Mumbai'}
+                    onChange={(e: any) => updateData({ defaultQuery: e.target.value })}
+                />
+            </div>
+        </div>
+    );
+}
+
+export function SeismicMonitorConfig({ node, updateNode }: any) {
+    const config = node.data.config || {};
+    const data = config.data || {};
+    const updateData = (fields: any) =>
+        updateNode({ config: { ...config, integrationId: 'seismic_monitor', actionId: 'scan_earthquakes', data: { ...data, ...fields } } });
+
+    return (
+        <div className="space-y-3">
+            <div className="p-2.5 rounded-lg bg-orange-500/10 border border-orange-500/20 text-[10px] text-orange-300">
+                Free Live USGS Earthquake Feed (`earthquake.usgs.gov`) — No API key required.
+            </div>
+            <div className="space-y-1.5">
+                <Label>City / Region Center</Label>
+                <Input
+                    placeholder="e.g. Mumbai, Tokyo, {{trigger.text}}"
+                    value={data.city ?? config.city ?? ''}
+                    onChange={(e: any) => updateData({ city: e.target.value })}
+                />
+            </div>
+            <div className="space-y-1.5">
+                <Label>Scan Radius (km)</Label>
+                <Input
+                    type="number"
+                    min={50}
+                    max={2000}
+                    value={data.radiusKm ?? config.radiusKm ?? 600}
+                    onChange={(e: any) => updateData({ radiusKm: Number(e.target.value) || 600 })}
+                />
+            </div>
+            <div className="space-y-1.5">
+                <Label>Fallback City (if trigger empty)</Label>
+                <Input
+                    placeholder="Mumbai"
+                    value={data.defaultQuery ?? config.defaultQuery ?? 'Mumbai'}
+                    onChange={(e: any) => updateData({ defaultQuery: e.target.value })}
+                />
+            </div>
         </div>
     );
 }

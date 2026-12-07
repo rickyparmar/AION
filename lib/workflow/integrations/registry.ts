@@ -1,5 +1,13 @@
 import { NodeType } from "@/types";
 import { createClient } from "@supabase/supabase-js";
+import {
+    resolveIntelQuery,
+    fetchArxivPapers,
+    fetchSecurityAudit,
+    fetchMarketPulse,
+    fetchGeoClimate,
+    fetchSeismicMonitor,
+} from "./public-intel";
 
 export interface NodeAction {
     id: string;
@@ -191,6 +199,40 @@ registry.register({
 });
 
 // Groq
+const DEFAULT_GROQ_MODEL = "qwen/qwen3.8-27b";
+const FALLBACK_GROQ_MODEL = "openai/gpt-oss-20b";
+const DEPRECATED_GROQ_MODEL_MAP: Record<string, string> = {
+    "llama-3.3-70b-versatile": DEFAULT_GROQ_MODEL,
+    "llama-3.1-8b-instant": FALLBACK_GROQ_MODEL,
+    "mixtral-8x7b-32768": FALLBACK_GROQ_MODEL,
+    "gemma2-9b-it": FALLBACK_GROQ_MODEL,
+};
+
+function resolveGroqModel(model?: string): string {
+    if (!model) return DEFAULT_GROQ_MODEL;
+    const mapped = DEPRECATED_GROQ_MODEL_MAP[model];
+    if (mapped) {
+        console.log(`🔄 [GROQ] Remapping deprecated model "${model}" -> "${mapped}"`);
+        return mapped;
+    }
+    return model;
+}
+
+function detectProviderFromModel(modelName: string, fallbackProvider: string): string {
+    const lower = modelName.toLowerCase();
+    if (lower.includes('gemini')) return 'google_gemini';
+    if (
+        lower.includes('gpt-oss') ||
+        lower.includes('qwen') ||
+        lower.includes('llama') ||
+        lower.includes('mixtral') ||
+        lower.includes('gemma') ||
+        lower.includes('allam')
+    ) return 'groq';
+    if (lower.startsWith('gpt-') || lower.startsWith('o1-') || lower.startsWith('o3-') || lower.startsWith('o4-')) return 'openai';
+    return fallbackProvider;
+}
+
 registry.register({
     id: "groq",
     name: "Groq",
@@ -199,7 +241,7 @@ registry.register({
         {
             id: "chat",
             name: "Chat Completion",
-            description: "Ultra-fast inference with Llama 3 / Mixtral",
+            description: "Ultra-fast inference on Groq",
             execute: async (config) => {
                 const { model, systemPrompt, userPrompt } = config;
                 // Platform-managed key fallback
@@ -209,7 +251,7 @@ registry.register({
                 }
                 if (!apiKey) throw new Error("Groq API Key is required");
 
-                const selectedModel = model || "llama-3.3-70b-versatile";
+                const selectedModel = resolveGroqModel(model);
 
                 console.log(`🤖 GROQ INFERENCE: Model=${selectedModel}, API_KEY=${apiKey ? 'Present' : 'Missing'}`);
                 console.log(`💬 USER_PROMPT: "${userPrompt}"`);
@@ -235,8 +277,30 @@ registry.register({
                 });
 
                 if (!response.ok) {
-                    const error = await response.json();
-                    throw new Error(`Groq Error: ${error.error?.message || response.statusText}`);
+                    const error = await response.json().catch(() => ({}));
+                    const errMsg = error.error?.message || response.statusText;
+                    
+                    // Groq-Only Failover to secondary active Groq model
+                    if (errMsg.includes("Rate limit") || errMsg.includes("tokens per day") || errMsg.includes("TPD") || response.status === 429) {
+                        const failoverModel = selectedModel === FALLBACK_GROQ_MODEL ? DEFAULT_GROQ_MODEL : FALLBACK_GROQ_MODEL;
+                        console.warn(`⚠️ [GROQ FAILOVER] TPD/rate limit hit on ${selectedModel}. Failing over to Groq ${failoverModel}...`);
+                        const fallbackRes = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+                            method: "POST",
+                            headers: {
+                                "Authorization": `Bearer ${apiKey}`,
+                                "Content-Type": "application/json",
+                            },
+                            body: JSON.stringify({
+                                model: failoverModel,
+                                messages: messages,
+                            }),
+                        });
+                        if (fallbackRes.ok) {
+                            const fallbackData = await fallbackRes.json();
+                            return { text: fallbackData.choices[0].message.content };
+                        }
+                    }
+                    throw new Error(`Groq Error: ${errMsg}`);
                 }
 
                 const data = await response.json();
@@ -333,10 +397,62 @@ registry.register({
     actions: [
         {
             id: "file_reader",
-            name: "Read File",
-            description: "Allows the AI to read a file or URL",
-            execute: async (config) => {
-                return { type: 'file_reader', ...config };
+            name: "Read File (In-Memory)",
+            description: "Extracts text from Telegram document attachments (PDF/DOCX), base64, or files strictly in memory",
+            execute: async (config, context) => {
+                const trigger = context?.trigger || {};
+                const doc = trigger.document || trigger.message?.document || trigger.raw?.message?.document || {};
+                const triggerNodes = Object.values(context?.nodes || {}) as any[];
+                const nodeDoc = triggerNodes.find((n) => n && (n.file_id || n.testBase64 || n.testText)) || {};
+
+                const cleanField = (val: unknown) => {
+                    const s = typeof val === 'string' ? val.trim() : '';
+                    return !s || (s.includes('{{') && s.includes('}}')) ? '' : s;
+                };
+
+                const fileId = cleanField(config.fileId) || cleanField(config.data?.fileId) || cleanField(doc.file_id) || cleanField(trigger.file_id) || cleanField(nodeDoc.file_id);
+                const fileName = cleanField(config.fileName) || cleanField(config.data?.fileName) || cleanField(doc.file_name) || cleanField(trigger.file_name) || cleanField(nodeDoc.testFileName) || cleanField(nodeDoc.file_name) || 'resume.pdf';
+                const mimeType = cleanField(config.mimeType) || cleanField(config.data?.mimeType) || cleanField(doc.mime_type) || cleanField(trigger.mime_type) || cleanField(nodeDoc.mime_type);
+                const inlineBase64 = cleanField(config.inlineBase64) || cleanField(config.data?.inlineBase64) || cleanField(trigger.testBase64) || cleanField(nodeDoc.testBase64);
+                const inlineText = cleanField(config.inlineText) || cleanField(config.data?.inlineText) || cleanField(trigger.testText) || cleanField(nodeDoc.testText);
+                const filePath = cleanField(config.filePath) || cleanField(config.data?.filePath);
+
+                let botToken = cleanField(config.botToken) || cleanField(config.data?.botToken) || cleanField(context?.credentials?.['telegram']?.value);
+                if (botToken === '••••••••••••••••••••••••') botToken = '';
+                if (!botToken) {
+                    const tokenNode = triggerNodes.find((n) => n && typeof n.botToken === 'string' && n.botToken && !n.botToken.includes('••'));
+                    if (tokenNode) botToken = tokenNode.botToken;
+                }
+                if (!botToken && typeof process !== 'undefined') {
+                    botToken = process.env.TELEGRAM_BOT_TOKEN || '';
+                }
+
+                const payload = { fileId, botToken, fileName, mimeType, inlineBase64, inlineText, filePath };
+                if (typeof window !== 'undefined') {
+                    const res = await fetch('/api/integrations/extract-file', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload),
+                    });
+                    if (!res.ok) {
+                        return {
+                            type: 'file_reader',
+                            text: '',
+                            hasText: false,
+                            charCount: 0,
+                            fileName,
+                            mimeType,
+                            extractionFailed: true,
+                            errorReason: 'Failed to extract file via server endpoint.',
+                            _redactFromPersistedLogs: true,
+                        };
+                    }
+                    return { type: 'file_reader', ...(await res.json()) };
+                }
+
+                const { extractEphemeralResume } = await import("./ephemeral-file");
+                const extracted = await extractEphemeralResume(payload);
+                return { type: 'file_reader', ...extracted };
             }
         },
         {
@@ -493,13 +609,14 @@ registry.register({
                 // Loading past iterations into context causes quality degradation and
                 // cross-contamination between proposals.
                 const isInsideLoop = context?.trigger?._isLoopIteration === true;
+                const skipMemory = Boolean(config.skipMemory || config.data?.skipMemory || config.ephemeralInMemory || config.data?.ephemeralInMemory);
                 let messages: any[] = [];
-                let sessionId = agentMemory?.sessionId || (agentMemory && context?.trigger?.chat_id ? String(context.trigger.chat_id) : undefined);
+                let sessionId = skipMemory ? undefined : (agentMemory?.sessionId || (agentMemory && context?.trigger?.chat_id ? String(context.trigger.chat_id) : undefined));
                 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
                 const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
                 const supabase = supabaseUrl && supabaseKey ? createClient(supabaseUrl, supabaseKey) : null;
 
-                if (!isInsideLoop && sessionId && supabase) {
+                if (!skipMemory && !isInsideLoop && sessionId && supabase) {
                     const { data: mem } = await supabase.from('workflow_memory').select('*').eq('session_id', sessionId).maybeSingle();
                     if (mem?.messages) {
                         // Keep only the last 6 messages (3 turns) to prevent exceeding LLM context windows (e.g. Groq 6000 TPM limit)
@@ -510,8 +627,20 @@ registry.register({
                     console.log(`🧠 [AI AGENT] Loop iteration detected — skipping memory load for isolated proposal generation.`);
                 }
 
-                // Construct Prompt
+                // Construct Prompt (including optional configurable jobDescription)
+                const strictJson = Boolean(config.strictJson || config.data?.strictJson);
+                const jobDescription = String(config.jobDescription || config.data?.jobDescription || '').trim();
                 let finalSystemPrompt = systemPrompt || "You are a helpful AI assistant.";
+                if (jobDescription) {
+                    finalSystemPrompt = finalSystemPrompt.replace(/\{\{jobDescription\}\}/g, jobDescription);
+                    userPrompt = userPrompt.replace(/\{\{jobDescription\}\}/g, jobDescription);
+                }
+                if (strictJson && jobDescription && !finalSystemPrompt.includes('STRICT SCORING RUBRIC')) {
+                    finalSystemPrompt += `\n\nSTRICT SCORING RUBRIC (score deterministically 0-100):
+- Skills Match (0-60 pts): Award points ONLY for required tools/skills explicitly evidenced in the resume; list all unverified JD requirements in missing_skills.
+- Seniority & Experience Fit (0-25 pts): Compute total relevant years_experience accurately from dates/roles. If JD mandates minimum years (e.g. "10-13 years"): meeting/exceeding minimum = 20-25 pts; 50%-99% of minimum = 5-12 pts; LESS THAN HALF (<50%) of minimum required years = 0 pts AND CAP total score at <= 45.
+- Domain & Role Fit (0-15 pts): Direct industry, seniority level, and responsibility match.`;
+                }
                 if (toolsContext) {
                     finalSystemPrompt += `\n\n### EXTERNAL FILE DATA (PRIMARY SOURCE OF TRUTH)\nUse the following data as your primary knowledge source to answer all user questions (resort name, location, rooms, pricing, amenities, contact, menu items, or details). If an item or detail is listed here, use exact details from this file data:\n${toolsContext}\n\n### CRITICAL INSTRUCTION FOR LISTING:\nIf the user asks to see the menu, list all items, or show what is available, you MUST list ALL items (e.g., all 50 items) present in the external file data from start to finish. Do NOT truncate, summarize, group/omit, or stop listing mid-way. Every single item must be displayed in the list.\n\n`;
                 }
@@ -540,14 +669,12 @@ registry.register({
                 let aiResponseText = "";
                 // Use the provider the user actually selected; only default to gemini if nothing is set
                 let effectiveProvider = agentModel?.provider || "google_gemini";
-                const modelName = agentModel?.model || (effectiveProvider === 'groq' ? 'llama-3.3-70b-versatile' : 'gemini-2.0-flash');
+                const modelName = agentModel?.model || (effectiveProvider === 'groq' ? DEFAULT_GROQ_MODEL : 'gemini-2.0-flash');
 
                 // Self-Healing: Only override provider if the user explicitly set a model name
                 // that conflicts with their selected provider (e.g. selected Groq but typed 'gemini-2.0-flash')
                 if (agentModel?.model) {
-                    if (modelName.toLowerCase().includes('gemini')) effectiveProvider = 'google_gemini';
-                    else if (modelName.toLowerCase().startsWith('gpt') || modelName.toLowerCase().includes('openai')) effectiveProvider = 'openai';
-                    else if (modelName.toLowerCase().includes('llama') || modelName.toLowerCase().includes('mixtral') || modelName.toLowerCase().includes('gemma')) effectiveProvider = 'groq';
+                    effectiveProvider = detectProviderFromModel(modelName, effectiveProvider);
                 }
 
                 console.log(`🤖 [AI AGENT] Routing "${modelName}" to "${effectiveProvider}" engine...`);
@@ -637,61 +764,108 @@ registry.register({
                         apiKey = process.env.GROQ_API_KEY || '';
                         if (apiKey) console.log("✅ [AI AGENT] Using platform-managed Groq key from environment.");
                     }
-                    if (!apiKey) throw new Error("Groq API Key missing. Please check your Integrations tab.");
 
+                    // Groq Optimization: Pre-emptively compress system prompt if very large to stay under 6,000 TPM limit
+                    let groqSystemPrompt = finalSystemPrompt;
+                    if (groqSystemPrompt.length > 3500) {
+                        console.log(`✂️ [GROQ OPTIMIZATION] Trimming system prompt from ${groqSystemPrompt.length} to 3500 chars to respect 6k TPM limit.`);
+                        groqSystemPrompt = groqSystemPrompt.substring(0, 3500) + "\n... [Context trimmed for Groq token limits]";
+                    }
+
+                    const primaryGroqModel = resolveGroqModel(agentModel.model);
                     const payload = {
-                        model: agentModel.model || 'llama-3.3-70b-versatile',
+                        model: primaryGroqModel,
                         messages: [
-                            { role: "system", content: finalSystemPrompt },
-                            ...messages.map(m => ({
+                            { role: "system", content: groqSystemPrompt },
+                            ...messages.slice(-6).map(m => ({
                                 role: (m.role === 'model' || m.role === 'assistant') ? 'assistant' : 'user',
                                 content: m.content
                             })),
                             { role: "user", content: userPrompt || "" }
                         ],
-                        max_tokens: 4096
+                        ...(strictJson ? { temperature: 0 } : {}),
+                        max_tokens: primaryGroqModel === 'qwen/qwen3.8-27b' ? 900 : 2048
                     };
 
-                    console.log(`🤖 [AI AGENT] Executing Groq fetch with key: ${apiKey ? apiKey.substring(0, 10) + '...' + apiKey.substring(apiKey.length - 10) : 'null'}`);
-                    const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-                        method: "POST",
-                        headers: { "Authorization": `Bearer ${apiKey}`, "Content-Type": "application/json" },
-                        body: JSON.stringify(payload)
-                    });
+                    if (!apiKey && typeof window !== 'undefined') {
+                        console.log("🌐 [AI AGENT] Browser run detected without client Groq key — routing through /api/ai/builder-groq...");
+                        const proxyRes = await fetch('/api/ai/builder-groq', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify(payload),
+                        });
+                        if (!proxyRes.ok) {
+                            const proxyErr = await proxyRes.json().catch(() => ({}));
+                            throw new Error(`Groq Error: ${proxyErr.error || proxyRes.statusText}`);
+                        }
+                        const proxyData = await proxyRes.json();
+                        aiResponseText = proxyData.text || '';
+                    } else {
+                        if (!apiKey) throw new Error("Groq API Key missing. Please check your Integrations tab.");
 
-                    if (!response.ok) {
-                        const errJson = await response.json().catch(() => ({}));
-                        const errMessage = errJson.error?.message || response.statusText;
-                        
-                        // Self-healing retry if Groq TPM / request too large limit is hit
-                        if (errMessage.includes("Request too large") || errMessage.includes("TPM") || errMessage.includes("tokens per minute")) {
-                            console.warn("⚠️ [GROQ RECOVERY] Groq TPM limit exceeded. Retrying with auto-truncated prompt...");
-                            const truncatedPrompt = finalSystemPrompt.substring(0, 8000) + "\n... [Context truncated for Groq token limits]";
-                            const retryPayload = {
-                                ...payload,
+                        console.log(`🤖 [AI AGENT] Executing Groq fetch (${payload.model}) with key: ${apiKey ? apiKey.substring(0, 10) + '...' + apiKey.substring(apiKey.length - 10) : 'null'}`);
+                        const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+                            method: "POST",
+                            headers: { "Authorization": `Bearer ${apiKey}`, "Content-Type": "application/json" },
+                            body: JSON.stringify(payload)
+                        });
+
+                        if (!response.ok) {
+                            const errJson = await response.json().catch(() => ({}));
+                            const errMessage = errJson.error?.message || response.statusText;
+                            
+                            console.warn(`⚠️ [GROQ RECOVERY] Groq API returned error: "${errMessage}". Attempting self-healing recovery...`);
+
+                            const fallback1 = primaryGroqModel === FALLBACK_GROQ_MODEL ? DEFAULT_GROQ_MODEL : FALLBACK_GROQ_MODEL;
+                            const fallback2 = primaryGroqModel === "openai/gpt-oss-120b" ? DEFAULT_GROQ_MODEL : "openai/gpt-oss-120b";
+
+                            // Self-healing recovery with ultra-compressed prompt and active fallback models on Groq
+                            const ultraCompressedPrompt = groqSystemPrompt.substring(0, 2000) + "\n... [Compressed for limit]";
+                            const recoveryPayload = {
+                                model: fallback1,
                                 messages: [
-                                    { role: "system", content: truncatedPrompt },
+                                    { role: "system", content: ultraCompressedPrompt },
+                                    ...messages.slice(-4).map(m => ({
+                                        role: (m.role === 'model' || m.role === 'assistant') ? 'assistant' : 'user',
+                                        content: m.content
+                                    })),
                                     { role: "user", content: userPrompt || "" }
-                                ]
+                                ],
+                                ...(strictJson ? { temperature: 0 } : {}),
+                                max_tokens: 1024
                             };
-                            const retryResponse = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+
+                            // Attempt 1: Retrying fallback1 with ultra-compressed prompt
+                            const retryRes = await fetch("https://api.groq.com/openai/v1/chat/completions", {
                                 method: "POST",
                                 headers: { "Authorization": `Bearer ${apiKey}`, "Content-Type": "application/json" },
-                                body: JSON.stringify(retryPayload)
+                                body: JSON.stringify(recoveryPayload)
                             });
-                            if (retryResponse.ok) {
-                                const retryData = await retryResponse.json();
+
+                            if (retryRes.ok) {
+                                const retryData = await retryRes.json();
                                 aiResponseText = retryData.choices[0].message.content;
+                                console.log(`✅ [GROQ RECOVERY] Successfully auto-recovered response via ${fallback1}!`);
                             } else {
-                                const retryErr = await retryResponse.json().catch(() => ({}));
-                                throw new Error(`Groq Error: ${retryErr.error?.message || errMessage}`);
+                                // Attempt 2: Retrying fallback2 on Groq
+                                const fallback2Res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+                                    method: "POST",
+                                    headers: { "Authorization": `Bearer ${apiKey}`, "Content-Type": "application/json" },
+                                    body: JSON.stringify({ ...recoveryPayload, model: fallback2 })
+                                });
+
+                                if (fallback2Res.ok) {
+                                    const fallback2Data = await fallback2Res.json();
+                                    aiResponseText = fallback2Data.choices[0].message.content;
+                                    console.log(`✅ [GROQ RECOVERY] Successfully auto-recovered response via ${fallback2}!`);
+                                } else {
+                                    throw new Error(`Groq Error: ${errMessage}`);
+                                }
                             }
                         } else {
-                            throw new Error(`Groq Error: ${errMessage}`);
+                            const data = await response.json();
+                            aiResponseText = data.choices[0].message.content;
                         }
-                    } else {
-                        const data = await response.json();
-                        aiResponseText = data.choices[0].message.content;
                     }
 
                 } else if (effectiveProvider === 'openai') {
@@ -746,7 +920,7 @@ registry.register({
 
                 // 5. Save Memory — skip when inside a loop (each proposal is independent)
                 let memoryError = null;
-                if (!isInsideLoop && sessionId && supabase) {
+                if (!skipMemory && !isInsideLoop && sessionId && supabase) {
                     const aiRole = agentModel.provider === 'google_gemini' ? 'model' : 'assistant';
                     const newMessages = [
                         ...(messages || []),
@@ -774,13 +948,64 @@ registry.register({
                     console.log(`🧠 [AI AGENT] Loop iteration — skipping memory save to keep proposals isolated.`);
                 }
 
+                // Optional Strict JSON validation & extraction (triggers Retry node on invalid JSON)
+                let parsedJsonFields: Record<string, any> = {};
+                if (strictJson) {
+                    const cleaned = String(aiResponseText || '')
+                        .replace(/^```json\s*/i, '')
+                        .replace(/^```\s*/i, '')
+                        .replace(/```\s*$/i, '')
+                        .trim();
+                    let parsed: any;
+                    try {
+                        parsed = JSON.parse(cleaned);
+                    } catch (parseErr: any) {
+                        throw new Error(`Invalid JSON output from AI Analyst: ${parseErr.message}`);
+                    }
+                    const score = Number(parsed?.score);
+                    if (
+                        !parsed ||
+                        Number.isNaN(score) ||
+                        !Array.isArray(parsed.matched_skills) ||
+                        !Array.isArray(parsed.missing_skills) ||
+                        typeof parsed.summary !== 'string'
+                    ) {
+                        throw new Error('Invalid JSON schema from AI Analyst: required {score, matched_skills, missing_skills, years_experience, summary}.');
+                    }
+                    let clampedScore = Math.max(0, Math.min(100, Math.round(score)));
+                    const yearsExp = Number(parsed.years_experience ?? 0);
+                    if (jobDescription && Number.isFinite(yearsExp)) {
+                        const jdYearsMatch =
+                            jobDescription.match(/(\d+(?:\.\d+)?)\s*(?:-|to|–)\s*\d+(?:\.\d+)?\s*\+?\s*years?/i) ||
+                            jobDescription.match(/(?:minimum(?:\s+of)?|at\s+least)?\s*(\d+(?:\.\d+)?)\s*\+\s*years?/i);
+                        const minReqYears = jdYearsMatch ? Number(jdYearsMatch[1]) : 0;
+                        if (minReqYears >= 2 && yearsExp < minReqYears * 0.5 && clampedScore > 45) {
+                            console.log(`⚖️ [SCORING CALIBRATION] Candidate has ${yearsExp} yrs vs JD min ${minReqYears} yrs (<50%). Capping score ${clampedScore} -> 45.`);
+                            clampedScore = 45;
+                        }
+                    }
+                    const matchedSkills = parsed.matched_skills.map((s: any) => String(s));
+                    const missingSkills = parsed.missing_skills.map((s: any) => String(s));
+                    parsedJsonFields = {
+                        score: clampedScore,
+                        matched_skills: matchedSkills,
+                        missing_skills: missingSkills,
+                        matched_skills_text: matchedSkills.length > 0 ? matchedSkills.join(', ') : 'None',
+                        missing_skills_text: missingSkills.length > 0 ? missingSkills.join(', ') : 'None',
+                        years_experience: yearsExp,
+                        summary: parsed.summary.trim(),
+                    };
+                }
+
                 return {
                     text: aiResponseText,
+                    ...parsedJsonFields,
                     memory_context_used: !!sessionId,
                     memory_error: memoryError,
                     tools_used: agentTools?.length || 0,
                     debug_tools_context_length: toolsContext ? toolsContext.length : 0,
                     knowledge_base_used: agentKB?.length || 0,
+                    ...(skipMemory ? { _redactFromPersistedLogs: true } : {}),
                 };
             }
         }
@@ -970,9 +1195,18 @@ registry.register({
             name: "Receive Data",
             description: "Triggers when a webhook is received",
             execute: async (config, context) => {
-                // The actual payload is managed by the runner's triggerData context injection.
-                // This just acts as a pass-through node for manual test runs.
-                return { triggered: true, testPayload: "Simulated Webhook Event" };
+                // Propagate manual/configured test topic when running from Builder or Setup Run button
+                const fallbackText = config?.data?.text || config?.text || config?.data?.query || config?.query;
+                const incomingText = context?.trigger?.text;
+                const resolvedText =
+                    incomingText && incomingText !== 'Hello from Aion Builder!'
+                        ? incomingText
+                        : fallbackText;
+                return {
+                    triggered: true,
+                    testPayload: "Simulated Webhook Event",
+                    ...(resolvedText ? { text: resolvedText, query: resolvedText } : {}),
+                };
             },
         },
     ],
@@ -1089,13 +1323,14 @@ registry.register({
 
                 const systemPrompt = `You are a data extraction expert. Extract information from the provided text and return it strictly in JSON format matching this schema: ${schema || '{"data": "string"}'}. Do not include any preamble or explanation.`;
 
-                let model = modelConfig?.model || modelConfig?.agentModel || (modelConfig?.provider === 'groq' ? 'llama-3.3-70b-versatile' : 'gemini-2.0-flash');
+                let model = modelConfig?.model || modelConfig?.agentModel || (modelConfig?.provider === 'groq' ? DEFAULT_GROQ_MODEL : 'gemini-2.0-flash');
                 let integId = modelConfig?.provider || 'google_gemini';
 
                 // Self-Healing: Detect provider from model name to prevent cross-provider errors
-                if (model.startsWith('gemini')) integId = 'google_gemini';
-                else if (model.startsWith('gpt') || model.includes('openai')) integId = 'openai';
-                else if (model.includes('llama') || model.includes('mixtral') || model.includes('gemma')) integId = 'groq';
+                integId = detectProviderFromModel(model, integId);
+                if (integId === 'groq') {
+                    model = resolveGroqModel(model);
+                }
 
                 const chatAction = registry.getAction(integId, 'chat');
                 if (!chatAction) throw new Error("AI provider not found for Structurizer");
@@ -1607,7 +1842,6 @@ registry.register({
             description: "Send a message via Telegram Bot",
             execute: async (config, context) => {
                 const { botToken, chatId, text, parseMode } = config;
-                if (!botToken) throw new Error("Telegram Bot Token is required");
 
                 // SMART REPLY: Resolve the Chat ID with deep-drill fallbacks
                 let resolvedChatId = chatId || config.chat_id;
@@ -1701,9 +1935,11 @@ registry.register({
                 // [MOCK LOCAL FIX] Prevent Telegram from throwing "Bad Request: chat not found"
                 // during local interface testing where the trigger data injects a fake chat ID.
                 if (targetChatId === "123456789" || targetChatId.toString() === "123456789") {
-                    console.log(`[LOCAL MOCK] Captured Telegram send to mock chat ID 123456789. Text:`, text);
-                    return { ok: true, result: { message_id: 999, text, chat: { id: "123456789" } } };
+                    console.log(`[LOCAL MOCK] Captured Telegram send to mock chat ID 123456789. Text:`, resolvedText);
+                    return { ok: true, result: { message_id: 999, text: resolvedText, chat: { id: "123456789" } } };
                 }
+
+                if (!botToken) throw new Error("Telegram Bot Token is required");
 
                 const sendRequest = async (mode: string | null) => {
                     const body: any = {
@@ -1751,17 +1987,28 @@ registry.register({
         {
             id: "telegram_message",
             name: "On Message Received",
-            description: "Triggers when your bot receives a message",
+            description: "Triggers when your bot receives a message or document",
             execute: async (config, context) => {
                 const body = context.trigger || {};
-                const message = body.message || body.edited_message || body.callback_query?.message;
-                if (!message) return { text: "", sender_id: null, chat_id: null };
+                const message = body.message || body.edited_message || body.callback_query?.message || body.raw?.message;
+                const doc = body.document || message?.document || null;
+                const testText = config?.data?.testText || config?.testText || '';
+                const testBase64 = config?.data?.testBase64 || config?.testBase64 || '';
+                const testFileName = config?.data?.testFileName || config?.testFileName || '';
+
                 return {
-                    text: message.text || "",
-                    sender_id: message.from?.id,
-                    username: message.from?.username,
-                    chat_id: message.chat?.id,
-                    message_id: message.message_id,
+                    text: message?.text || message?.caption || body.text || testText || '',
+                    sender_id: message?.from?.id || body.sender_id || null,
+                    username: message?.from?.username || body.username || null,
+                    chat_id: message?.chat?.id || body.chat_id || null,
+                    message_id: message?.message_id || null,
+                    document: doc,
+                    file_id: doc?.file_id || body.file_id || null,
+                    file_name: doc?.file_name || body.file_name || testFileName || null,
+                    mime_type: doc?.mime_type || body.mime_type || null,
+                    file_size: doc?.file_size || body.file_size || null,
+                    ...(testBase64 ? { testBase64 } : {}),
+                    ...(testText ? { testText } : {}),
                 };
             }
         },
@@ -2141,7 +2388,9 @@ registry.register({
                     case "equals": result = left == right; break;
                     case "not_equals": result = left != right; break;
                     case "greater_than": result = Number(left) > Number(right); break;
+                    case "greater_than_or_equal": result = Number(left) >= Number(right); break;
                     case "less_than": result = Number(left) < Number(right); break;
+                    case "less_than_or_equal": result = Number(left) <= Number(right); break;
                     case "contains": result = String(left).includes(String(right)); break;
                     case "not_contains": result = !String(left).includes(String(right)); break;
                     case "starts_with": result = String(left).startsWith(String(right)); break;
@@ -2162,6 +2411,27 @@ registry.register({
                         rightType: typeof right,
                         result
                     }
+                };
+            },
+        },
+    ],
+});
+
+// ─── Utility: Retry Pass-through ──────────────────────────────
+registry.register({
+    id: "retry",
+    name: "Retry",
+    category: "logic",
+    actions: [
+        {
+            id: "retry",
+            name: "Retry Policy",
+            description: "Fixed-delay retry policy for upstream node failures",
+            execute: async (config) => {
+                return {
+                    status: "ok",
+                    maxAttempts: Number(config.maxAttempts || config.data?.maxAttempts || 2),
+                    delaySeconds: Number(config.delay || config.data?.delay || 2),
                 };
             },
         },
@@ -2583,6 +2853,141 @@ registry.register({
                     tags: tags ? (Array.isArray(tags) ? tags : tags.split(',').map((t: string) => t.trim())) : [],
                     captured_at: new Date().toISOString(),
                 };
+            },
+        },
+    ],
+});
+
+// ─── Free Public Intelligence Nodes (Zero API Keys Required) ────
+registry.register({
+    id: "arxiv_radar",
+    name: "ArXiv Research Radar",
+    category: "utility",
+    actions: [
+        {
+            id: "search_papers",
+            name: "Search Research Papers",
+            description: "Fetch live AI & CS research preprints from ArXiv.org (Free, No Key)",
+            execute: async (config, context) => {
+                const query = resolveIntelQuery(config.query, context, config.defaultQuery || "agentic ai");
+                const maxResults = Number(config.maxResults || 5);
+                if (typeof window !== 'undefined') {
+                    const res = await fetch('/api/integrations/intel', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ provider: 'arxiv_radar', query, maxResults }),
+                    });
+                    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'ArXiv Radar failed');
+                    return await res.json();
+                }
+                return await fetchArxivPapers(query, maxResults);
+            },
+        },
+    ],
+});
+
+registry.register({
+    id: "security_audit",
+    name: "OSV Security & GitHub Audit",
+    category: "utility",
+    actions: [
+        {
+            id: "scan_package",
+            name: "Scan CVEs & GitHub Repo",
+            description: "Audit live open-source CVEs via OSV.dev and GitHub adoption (Free, No Key)",
+            execute: async (config, context) => {
+                const query = resolveIntelQuery(config.packageName || config.query, context, config.defaultQuery || "langchain");
+                const ecosystem = config.ecosystem || "Auto";
+                if (typeof window !== 'undefined') {
+                    const res = await fetch('/api/integrations/intel', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ provider: 'security_audit', query, ecosystem }),
+                    });
+                    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Security Audit failed');
+                    return await res.json();
+                }
+                return await fetchSecurityAudit(query, ecosystem);
+            },
+        },
+    ],
+});
+
+registry.register({
+    id: "market_pulse",
+    name: "Hacker News Market Pulse",
+    category: "utility",
+    actions: [
+        {
+            id: "hn_search",
+            name: "Search Developer Buzz",
+            description: "Fetch live Hacker News discussions, points, and market demand (Free, No Key)",
+            execute: async (config, context) => {
+                const query = resolveIntelQuery(config.query, context, config.defaultQuery || "langchain");
+                const limit = Number(config.limit || 5);
+                if (typeof window !== 'undefined') {
+                    const res = await fetch('/api/integrations/intel', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ provider: 'market_pulse', query, limit }),
+                    });
+                    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Market Pulse failed');
+                    return await res.json();
+                }
+                return await fetchMarketPulse(query, limit);
+            },
+        },
+    ],
+});
+
+registry.register({
+    id: "geo_climate",
+    name: "Live Weather & AQI Radar",
+    category: "utility",
+    actions: [
+        {
+            id: "analyze_city",
+            name: "Analyze City Weather & AQI",
+            description: "Fetch live weather, PM2.5, and US AQI for any city via Open-Meteo (Free, No Key)",
+            execute: async (config, context) => {
+                const query = resolveIntelQuery(config.city || config.query, context, config.defaultQuery || "Mumbai");
+                if (typeof window !== 'undefined') {
+                    const res = await fetch('/api/integrations/intel', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ provider: 'geo_climate', query }),
+                    });
+                    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Geo Climate failed');
+                    return await res.json();
+                }
+                return await fetchGeoClimate(query);
+            },
+        },
+    ],
+});
+
+registry.register({
+    id: "seismic_monitor",
+    name: "USGS Seismic Disaster Feed",
+    category: "utility",
+    actions: [
+        {
+            id: "scan_earthquakes",
+            name: "Scan Nearby Earthquakes",
+            description: "Query live USGS.gov earthquake feed within radius of any city (Free, No Key)",
+            execute: async (config, context) => {
+                const query = resolveIntelQuery(config.city || config.query, context, config.defaultQuery || "Mumbai");
+                const radiusKm = Number(config.radiusKm || 600);
+                if (typeof window !== 'undefined') {
+                    const res = await fetch('/api/integrations/intel', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ provider: 'seismic_monitor', query, radiusKm }),
+                    });
+                    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Seismic Monitor failed');
+                    return await res.json();
+                }
+                return await fetchSeismicMonitor(query, radiusKm);
             },
         },
     ],

@@ -2,6 +2,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import crypto from 'crypto';
 import { WorkflowRunner, RunLog } from './runner';
 import { WorkflowNode, WorkflowEdge } from '@/types';
+import { redactSensitiveLogPayload } from './integrations/ephemeral-file';
 
 export interface InstanceRunResult {
     success: boolean;
@@ -110,8 +111,9 @@ export class InstanceRunner {
                 if (!credMap['google_gmail']) credMap['google_gmail'] = { accessToken: globalIntegrations.access_token };
             }
 
-            // 4. Transform DB nodes/edges into WorkflowNode/WorkflowEdge format
-            const nodes: WorkflowNode[] = rawNodes.map((n: any) => ({
+            const overrides = instance.config_overrides || {};
+
+            let nodes: WorkflowNode[] = rawNodes.map((n: any) => ({
                 id: n.id,
                 workflow_id: workflowId,
                 type: n.config?.originalType || n.config?.rfType || n.type || 'input',
@@ -123,7 +125,34 @@ export class InstanceRunner {
                 data: n.config || {}, // keep for runner
             } as any));
 
-            const overrides = instance.config_overrides || {};
+            const workflowNodesOverride = overrides['workflow_nodes'] ?? overrides[`${this.instanceId}.workflow_nodes`];
+            if (workflowNodesOverride) {
+                try {
+                    let customNodes = typeof workflowNodesOverride === 'string'
+                        ? JSON.parse(workflowNodesOverride)
+                        : workflowNodesOverride;
+
+                    if (Array.isArray(customNodes)) {
+                        nodes = customNodes.map((n: any) => {
+                            const config = n.data?.config || n.config || {};
+                            return {
+                                id: n.id,
+                                workflow_id: workflowId,
+                                type: config.originalType || config.rfType || n.data?.type || n.type || 'input',
+                                label: n.data?.label || n.label || '',
+                                position_x: n.position?.x || n.position_x || 0,
+                                position_y: n.position?.y || n.position_y || 0,
+                                config: config,
+                                created_at: new Date().toISOString(),
+                                data: config,
+                            } as any;
+                        });
+                        console.log(`✨ [INSTANCE RUNNER] Loaded ${nodes.length} custom node overrides for instance ${this.instanceId}`);
+                    }
+                } catch (err) {
+                    console.error('Failed to parse workflow_nodes override:', err);
+                }
+            }
 
             let edges: WorkflowEdge[] = (rawEdges || []).map((e: any) => ({
                 id: e.id,
@@ -136,11 +165,12 @@ export class InstanceRunner {
                 created_at: new Date().toISOString(),
             } as any));
 
-            if (overrides['workflow_edges']) {
+            const workflowEdgesOverride = overrides['workflow_edges'] ?? overrides[`${this.instanceId}.workflow_edges`];
+            if (workflowEdgesOverride) {
                 try {
-                    let customEdges = typeof overrides['workflow_edges'] === 'string'
-                        ? JSON.parse(overrides['workflow_edges'])
-                        : overrides['workflow_edges'];
+                    let customEdges = typeof workflowEdgesOverride === 'string'
+                        ? JSON.parse(workflowEdgesOverride)
+                        : workflowEdgesOverride;
 
                     if (Array.isArray(customEdges)) {
                         edges = customEdges.map((e: any) => ({
@@ -326,10 +356,10 @@ export class InstanceRunner {
                 status: success ? 'active' : instance.status, // Auto-activate on first successful run
             }).eq('id', this.instanceId);
 
-            // 8. Save Run Log
+            // 8. Save Run Log (redact any ephemeral/in-memory resume payloads)
             const safeStringify = (obj: any) => {
                 try {
-                    return JSON.stringify(obj).substring(0, 1000);
+                    return JSON.stringify(redactSensitiveLogPayload(obj)).substring(0, 1000);
                 } catch (e) {
                     return "[Unserializable Data]";
                 }

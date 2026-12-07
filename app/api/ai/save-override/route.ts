@@ -33,15 +33,26 @@ export async function POST(req: NextRequest) {
         const nextOverrides = { ...currentOverrides };
 
         const nodeIds = Array.isArray(nodeId) ? nodeId : [nodeId];
+        const TOP_LEVEL_GRAPH_KEYS = new Set(['workflow_nodes', 'workflow_edges']);
 
         for (const nId of nodeIds) {
             if (updates && typeof updates === 'object') {
                 Object.entries(updates).forEach(([prop, val]) => {
-                    nextOverrides[`${nId}.${prop}`] = val;
+                    if (TOP_LEVEL_GRAPH_KEYS.has(prop)) {
+                        nextOverrides[prop] = val;
+                        delete nextOverrides[`${nId}.${prop}`];
+                    } else {
+                        nextOverrides[`${nId}.${prop}`] = val;
+                    }
                 });
             } else if (property) {
-                const key = `${nId}.${property}`;
-                nextOverrides[key] = value;
+                if (TOP_LEVEL_GRAPH_KEYS.has(property)) {
+                    nextOverrides[property] = value;
+                    delete nextOverrides[`${nId}.${property}`];
+                } else {
+                    const key = `${nId}.${property}`;
+                    nextOverrides[key] = value;
+                }
             }
         }
 

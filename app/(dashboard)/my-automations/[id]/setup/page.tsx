@@ -363,13 +363,24 @@ export default function InstanceSandboxPage() {
             if (res.ok) {
                 setOverrides(prev => {
                     const next = { ...prev };
+                    const TOP_LEVEL_GRAPH_KEYS = new Set(['workflow_nodes', 'workflow_edges']);
                     targetIds.forEach(nId => {
                         if (updates) {
                             Object.entries(updates).forEach(([prop, val]) => {
-                                next[`${nId}.${prop}`] = val;
+                                if (TOP_LEVEL_GRAPH_KEYS.has(prop)) {
+                                    next[prop] = val;
+                                    delete next[`${nId}.${prop}`];
+                                } else {
+                                    next[`${nId}.${prop}`] = val;
+                                }
                             });
                         } else if (property) {
-                            next[`${nId}.${property}`] = value;
+                            if (TOP_LEVEL_GRAPH_KEYS.has(property)) {
+                                next[property] = value;
+                                delete next[`${nId}.${property}`];
+                            } else {
+                                next[`${nId}.${property}`] = value;
+                            }
                         }
                     });
                     return next;
@@ -416,7 +427,7 @@ export default function InstanceSandboxPage() {
                     const aiNode = getAiNode();
                     if (aiNode) {
                         const modelMap: Record<string, string> = {
-                            'groq': 'llama-3.3-70b-versatile',
+                            'groq': 'qwen/qwen3.8-27b',
                             'google_gemini': 'gemini-2.0-flash',
                             'openai': 'gpt-4o-mini',
                         };
@@ -457,7 +468,7 @@ export default function InstanceSandboxPage() {
                     const aiNode = getAiNode();
                     if (aiNode) {
                         const modelMap: Record<string, string> = {
-                            'groq': 'llama-3.3-70b-versatile',
+                            'groq': 'qwen/qwen3.8-27b',
                             'google_gemini': 'gemini-2.0-flash',
                             'openai': 'gpt-4o-mini',
                         };
@@ -539,7 +550,7 @@ export default function InstanceSandboxPage() {
                     const aiNode = getAiNode();
                     if (aiNode) {
                         const modelMap: Record<string, string> = {
-                            'groq': 'llama-3.3-70b-versatile',
+                            'groq': 'qwen/qwen3.8-27b',
                             'google_gemini': 'gemini-2.0-flash',
                             'openai': 'gpt-4o-mini',
                         };
@@ -717,6 +728,65 @@ export default function InstanceSandboxPage() {
                                                 </div>
                                             </Card>
 
+                                            {(() => {
+                                                const okLogs = ((lastRunResult.logs || []) as any[]).filter((l: any) => l.status === 'success' && l.output);
+                                                let finalText = '';
+                                                let finalTitle = '';
+                                                for (let idx = okLogs.length - 1; idx >= 0; idx--) {
+                                                    const out = okLogs[idx].output as any;
+                                                    if (out?.__crm_capture) {
+                                                        if (!finalTitle && out.title) finalTitle = String(out.title);
+                                                        if (!finalText && out.data && typeof out.data === 'object') {
+                                                            if (typeof out.data.text === 'string') finalText = out.data.text;
+                                                            else {
+                                                                const nested = Object.values(out.data).find((v: any) => v && typeof v === 'object' && typeof v.text === 'string') as any;
+                                                                if (nested?.text) finalText = nested.text;
+                                                            }
+                                                        }
+                                                    }
+                                                    if (!finalText && typeof out?.result?.text === 'string' && out.result.text.trim()) {
+                                                        finalText = out.result.text;
+                                                    }
+                                                    if (!finalText && !(out?._redactFromPersistedLogs && out?.type === 'file_reader') && typeof out?.text === 'string' && out.text.trim()) {
+                                                        finalText = out.text;
+                                                    }
+                                                }
+                                                if (!finalText && !finalTitle) return null;
+                                                return (
+                                                    <Card className="p-4 rounded-2xl border border-emerald-500/30 bg-emerald-500/5 space-y-2.5">
+                                                        <div className="flex items-center justify-between gap-2">
+                                                            <span className="text-xs font-black uppercase tracking-wider text-emerald-400">
+                                                                Final Output
+                                                            </span>
+                                                            {finalText && (
+                                                                <Button
+                                                                    type="button"
+                                                                    size="sm"
+                                                                    variant="ghost"
+                                                                    onClick={() => {
+                                                                        navigator.clipboard.writeText(finalText);
+                                                                        toast.success('Final output copied!');
+                                                                    }}
+                                                                    className="h-7 px-2.5 text-[10px] font-bold text-emerald-300 hover:bg-emerald-500/20"
+                                                                >
+                                                                    Copy Result
+                                                                </Button>
+                                                            )}
+                                                        </div>
+                                                        {finalTitle && (
+                                                            <div className="text-xs font-bold text-(--fg) bg-black/20 px-3 py-1.5 rounded-lg border border-(--border)">
+                                                                {finalTitle}
+                                                            </div>
+                                                        )}
+                                                        {finalText && (
+                                                            <div className="text-xs leading-relaxed text-(--fg) whitespace-pre-wrap bg-black/30 p-3.5 rounded-xl border border-(--border) max-h-80 overflow-y-auto">
+                                                                {finalText}
+                                                            </div>
+                                                        )}
+                                                    </Card>
+                                                );
+                                            })()}
+
                                             <div className="space-y-3">
                                                 {lastRunResult && lastRunResult.logs?.map((log: any, i: number) => {
                                                     const node = workflowNodes.find((n: any) => n.id === log.nodeId);
@@ -815,7 +885,35 @@ export default function InstanceSandboxPage() {
 
     // ─── Sub-renderers ──────────────────────────────────────────────────
     function renderSimplifiedIntegrations() {
-        const workflowNodes: WorkflowNode[] = instance?.listing?.workflow?.nodes || [];
+        let allActiveNodes: any[] = instance?.listing?.workflow?.nodes || [];
+        const automationId = instance?.id || 'default';
+        const nodesStorageKey = `workflow_nodes_${automationId}`;
+
+        if (typeof window !== 'undefined') {
+            try {
+                const saved = localStorage.getItem(nodesStorageKey);
+                if (saved) {
+                    const parsed = JSON.parse(saved);
+                    if (Array.isArray(parsed)) {
+                        allActiveNodes = parsed;
+                    }
+                }
+            } catch (e) {}
+        }
+
+        const workflowNodesOverride = overrides['workflow_nodes'] ?? overrides[`${automationId}.workflow_nodes`];
+        if (workflowNodesOverride) {
+            try {
+                const parsed = typeof workflowNodesOverride === 'string'
+                    ? JSON.parse(workflowNodesOverride)
+                    : workflowNodesOverride;
+                if (Array.isArray(parsed)) {
+                    allActiveNodes = parsed;
+                }
+            } catch (e) {}
+        }
+
+        const workflowNodes: WorkflowNode[] = allActiveNodes;
 
         // 1. Detect AI Agent
         let aiNode = workflowNodes.find((n: WorkflowNode) => {
@@ -848,13 +946,15 @@ export default function InstanceSandboxPage() {
         const hasAiAgent = !!aiNode;
 
         // 2. Detect Google Services
-        const hasGoogleService = workflowNodes.some((n: WorkflowNode) => {
-            const type = (n.type || '').toLowerCase();
+        const hasGoogleService = workflowNodes.some((n: any) => {
+            const type = (n.type || n.data?.type || '').toLowerCase();
             const label = (n.label || n.data?.label || '').toLowerCase();
+            const integrationId = (n.config?.integrationId || n.data?.config?.integrationId || '').toLowerCase();
             return type.includes('google') || type.includes('sheet') || type.includes('docs') ||
                 type.includes('gmail') || type.includes('calendar') ||
                 label.includes('google') || label.includes('sheet') ||
-                label.includes('gmail') || label.includes('calendar') || label.includes('google docs');
+                label.includes('gmail') || label.includes('calendar') || label.includes('docs') ||
+                integrationId.includes('google');
         });
 
         const elements = [];
@@ -881,7 +981,7 @@ export default function InstanceSandboxPage() {
                                             
                                             if (aiNode) {
                                                 const modelMap: Record<string, string> = {
-                                                    'groq': 'llama-3.3-70b-versatile',
+                                                    'groq': 'qwen/qwen3.8-27b',
                                                     'google_gemini': 'gemini-2.0-flash',
                                                     'openai': 'gpt-4o-mini'
                                                 };

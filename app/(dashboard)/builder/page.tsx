@@ -28,6 +28,7 @@ import {
     Webhook as WebhookIcon, Calendar, Mail,
     BrainCircuit, Code2, SlidersHorizontal, Merge, Repeat,
     Send, FileSpreadsheet, FileText, Hash, Timer, Trash2, Terminal, Activity, Sparkles,
+    BookOpen, ShieldAlert, TrendingUp, CloudSun,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { registry } from '@/lib/workflow/integrations/registry';
@@ -35,6 +36,7 @@ import { WorkflowRunner, type RunLog } from '@/lib/workflow/runner';
 import { WorkflowNode, WorkflowEdge, NodeType } from '@/types';
 import { PaletteItem, NodeData, ExecutionLog, CloudRun } from '@/types/builder';
 import { nodeTypes as customNodeTypes, nodeColors, nodeIcons } from '@/components/workflow/NodeComponents';
+import { deletableEdgeTypes } from '@/components/workflow/DeletableEdge';
 import { useIntegrations } from '@/hooks/useIntegrations';
 import { useAuth } from '@/hooks/use-auth';
 import {
@@ -43,7 +45,8 @@ import {
     SetVariableConfig, DelayConfig, AIConfig, GoogleCalendarConfig,
     GoogleGmailConfig, DiscordConfig, APIConfig, ToolConfig, MemoryConfig, LoopConfig,
     CRMCaptureConfig, DataScrapingConfig, JSONSearchConfig, StructurizerConfig,
-    FormTriggerConfig,
+    FormTriggerConfig, ArxivRadarConfig, SecurityAuditConfig, MarketPulseConfig,
+    GeoClimateConfig, SeismicMonitorConfig,
 } from '@/components/workflow/NodeConfigs';
 import { PublishingPanel } from '@/components/workflow/PublishingPanel';
 
@@ -51,7 +54,7 @@ import { PublishingPanel } from '@/components/workflow/PublishingPanel';
 const nodeTypes: NodeTypes = customNodeTypes as unknown as NodeTypes;
 
 // ─── Node Palette Categories & Items ────────────────────────
-type PaletteCategory = 'Triggers' | 'AI' | 'Scraping' | 'Communication' | 'Google' | 'Logic' | 'Utility';
+type PaletteCategory = 'Triggers' | 'AI' | 'Intelligence' | 'Scraping' | 'Communication' | 'Google' | 'Logic' | 'Utility';
 // ─── Initial data ──────────────────────────────────────────
 const initialNodes: Node[] = [];
 const initialEdges: Edge[] = [];
@@ -77,6 +80,17 @@ const paletteCategories: { category: PaletteCategory; color: string; items: Pale
             { type: 'ai_action', label: 'Chat AI', icon: Cpu, integrationId: 'google_gemini', nodeType: 'custom', actionId: 'chat' },
             { type: 'chat_model', label: 'Chat Model', icon: Cpu, integrationId: 'google_gemini', nodeType: 'custom', actionId: 'model' },
             { type: 'memory', label: 'Memory Session', icon: Database, integrationId: 'memory', nodeType: 'custom', actionId: 'session' },
+        ],
+    },
+    {
+        category: 'Intelligence',
+        color: 'text-amber-300',
+        items: [
+            { type: 'api_action', label: 'HN Market Pulse', icon: TrendingUp, integrationId: 'market_pulse', nodeType: 'custom', actionId: 'hn_search' },
+            { type: 'api_action', label: 'ArXiv Research Radar', icon: BookOpen, integrationId: 'arxiv_radar', nodeType: 'custom', actionId: 'search_papers' },
+            { type: 'api_action', label: 'OSV Security & GitHub Audit', icon: ShieldAlert, integrationId: 'security_audit', nodeType: 'custom', actionId: 'scan_package' },
+            { type: 'api_action', label: 'Live Weather & AQI Radar', icon: CloudSun, integrationId: 'geo_climate', nodeType: 'custom', actionId: 'analyze_city' },
+            { type: 'api_action', label: 'USGS Seismic Disaster Feed', icon: Activity, integrationId: 'seismic_monitor', nodeType: 'custom', actionId: 'scan_earthquakes' },
         ],
     },
     {
@@ -118,7 +132,7 @@ const paletteCategories: { category: PaletteCategory; color: string; items: Pale
             { type: 'logic_gate', label: 'Parallel', icon: GitFork, integrationId: 'parallel', nodeType: 'custom', actionId: 'split' },
             { type: 'logic_gate', label: 'Condition Group', icon: SlidersHorizontal, integrationId: 'condition_group', nodeType: 'custom', actionId: 'evaluate' },
             { type: 'logic_gate', label: 'Loop', icon: Repeat, integrationId: 'loop', nodeType: 'custom', actionId: 'for_each' },
-            { type: 'logic_gate', label: 'Retry', icon: Repeat, integrationId: 'retry', nodeType: 'custom', actionId: 'retry' },
+            { type: 'logic_gate', label: 'Retry', icon: Repeat, integrationId: 'retry', nodeType: 'retry', actionId: 'retry' },
             { type: 'data_tool', label: 'Merge', icon: Merge, integrationId: 'merge', nodeType: 'custom', actionId: 'combine' },
         ],
     },
@@ -275,6 +289,17 @@ function TriggerConfiguration({ node, updateNode, workflowId }: { node: Node<Nod
                         />
                     </div>
 
+                    <div className="space-y-1">
+                        <label className="text-[10px] font-bold text-sky-400 uppercase tracking-tight">Test Input (Local Run)</label>
+                        <input
+                            type="text"
+                            placeholder="e.g. 42 or abc"
+                            className="w-full bg-[var(--muted)] border border-[var(--border)] rounded-md px-2.5 py-1.5 text-[11px] text-[var(--fg)] outline-none focus:ring-1 focus:ring-sky-500"
+                            value={(data.text as string) || ''}
+                            onChange={(e) => updateData({ text: e.target.value })}
+                        />
+                    </div>
+
                     <Button
                         size="sm"
                         className="w-full h-8 text-xs bg-sky-500 hover:bg-sky-600 text-white gap-2"
@@ -289,6 +314,24 @@ function TriggerConfiguration({ node, updateNode, workflowId }: { node: Node<Nod
                             Note: Telegram requires HTTPS. For local testing, ensure your dev URL is accessible via tunnel.
                         </p>
                     )}
+                </div>
+            )}
+
+            {isWebhook && (
+                <div className="space-y-1.5 p-2.5 bg-purple-500/5 border border-purple-500/20 rounded-lg">
+                    <label className="text-[10px] font-bold text-purple-400 uppercase tracking-tight">
+                        Test Input / Topic (For Run)
+                    </label>
+                    <input
+                        type="text"
+                        placeholder="e.g. langchain, nextjs, pytorch, fastapi"
+                        className="w-full bg-[var(--muted)] border border-[var(--border)] rounded-md px-2.5 py-1.5 text-[11px] text-[var(--fg)] outline-none focus:ring-1 focus:ring-purple-500"
+                        value={(data.text as string) ?? (data.query as string) ?? ''}
+                        onChange={(e) => updateData({ text: e.target.value, query: e.target.value })}
+                    />
+                    <p className="text-[9px] text-[var(--muted-fg)]">
+                        Enter any technology or package name here before clicking Run.
+                    </p>
                 </div>
             )}
 
@@ -492,7 +535,7 @@ function BuilderContent() {
                 if (edgesError) console.error('Error loading workflow edges:', edgesError);
 
                 if (wfNodes && wfNodes.length > 0) {
-                    setNodes(wfNodes.map((n) => {
+                    setNodes(wfNodes.map((n: any) => {
                         const config = n.config as Record<string, unknown> || {};
                         const integId = config?.integrationId as string | undefined;
 
@@ -531,7 +574,7 @@ function BuilderContent() {
                     }));
                 }
                 if (wfEdges) {
-                    setEdges(wfEdges.map((e) => {
+                    setEdges(wfEdges.map((e: any) => {
                         let sourceH: string | null = null;
                         let targetH: string | null = null;
                         let realLabel: string | null = null;
@@ -709,6 +752,630 @@ function BuilderContent() {
         },
         [setNodes],
     );
+
+    // ─── Template Loader ─────────────────────────────────────────
+    const loadTemplate = useCallback((templateId: string) => {
+        if (!confirm('Load this template? Your current workflow will be replaced.')) return;
+
+        if (templateId === 'smart_email_responder') {
+            const t1 = crypto.randomUUID(); // Gmail Trigger
+            const t2 = crypto.randomUUID(); // AI Agent (Groq)
+            const t3 = crypto.randomUUID(); // IF/ELSE (Support?)
+            const t4 = crypto.randomUUID(); // Gmail Reply (Support)
+            const t5 = crypto.randomUUID(); // Notion Page (Sales)
+            const t6 = crypto.randomUUID(); // Gmail Archive (Spam)
+
+            const templateNodes: Node<NodeData>[] = [
+                {
+                    id: t1,
+                    type: 'custom',
+                    position: { x: 400, y: 50 },
+                    data: {
+                        label: 'Gmail Trigger',
+                        type: 'trigger',
+                        config: {
+                            integrationId: 'google_gmail_trigger',
+                            actionId: 'on_new_email',
+                            rfType: 'custom',
+                            originalType: 'trigger',
+                        }
+                    } as unknown as NodeData,
+                },
+                {
+                    id: t2,
+                    type: 'ai_agent',
+                    position: { x: 400, y: 220 },
+                    data: {
+                        label: 'AI Email Classifier',
+                        type: 'ai_action',
+                        config: {
+                            integrationId: 'groq',
+                            actionId: 'agent',
+                            rfType: 'ai_agent',
+                            originalType: 'ai_action',
+                            model: 'llama-3.1-8b-instant',
+                            systemPrompt: `You are an email classification and response assistant. Analyze incoming emails and:
+1. Classify the email as one of: SUPPORT, SALES, or SPAM
+2. Draft a professional reply for SUPPORT or SALES emails
+
+Respond in this exact JSON format:
+{
+  "category": "SUPPORT" | "SALES" | "SPAM",
+  "subject": "Re: [original subject]",
+  "replyBody": "Your drafted reply here (leave empty for SPAM)",
+  "summary": "One-line summary of the email"
+}
+
+For SUPPORT: Be helpful, empathetic, acknowledge their issue, provide next steps.
+For SALES: Be professional, express interest, ask qualifying questions.
+For SPAM: Set category to SPAM and leave replyBody empty.`,
+                            userPrompt: 'Email From: {{trigger.from}}\nSubject: {{trigger.subject}}\nDate: {{trigger.date}}\nContent:\n{{trigger.body}}',
+                        }
+                    } as unknown as NodeData,
+                },
+                {
+                    id: t3,
+                    type: 'if_else',
+                    position: { x: 400, y: 430 },
+                    data: {
+                        label: 'Route by Category',
+                        type: 'logic_gate',
+                        config: {
+                            integrationId: 'if_else',
+                            actionId: 'condition',
+                            rfType: 'if_else',
+                            originalType: 'logic_gate',
+                            conditions: [
+                                { id: '1', leftValue: '{{AI Email Classifier.category}}', operator: 'equals', rightValue: 'SUPPORT' }
+                            ],
+                            trueLabel: 'Support',
+                            falseLabel: 'Sales / Spam',
+                        }
+                    } as unknown as NodeData,
+                },
+                {
+                    id: t4,
+                    type: 'custom',
+                    position: { x: 100, y: 650 },
+                    data: {
+                        label: 'Send Support Reply',
+                        type: 'data_tool',
+                        config: {
+                            integrationId: 'google_gmail',
+                            actionId: 'reply_email',
+                            rfType: 'custom',
+                            originalType: 'data_tool',
+                            messageId: '{{trigger.id}}',
+                            body: '{{AI Email Classifier.replyBody}}',
+                            isHtml: false,
+                        }
+                    } as unknown as NodeData,
+                },
+                {
+                    id: t5,
+                    type: 'custom',
+                    position: { x: 400, y: 650 },
+                    data: {
+                        label: 'Log Sales Opportunity',
+                        type: 'data_tool',
+                        config: {
+                            integrationId: 'notion',
+                            actionId: 'create_page',
+                            rfType: 'custom',
+                            originalType: 'data_tool',
+                            title: '🎯 Sales Lead: {{trigger.from}}',
+                            content: `**From:** {{trigger.from}}\n**Subject:** {{trigger.subject}}\n**Date:** {{trigger.date}}\n\n**Summary:** {{AI Email Classifier.summary}}\n\n**AI Draft Reply:**\n{{AI Email Classifier.replyBody}}`,
+                            databaseId: '',
+                        }
+                    } as unknown as NodeData,
+                },
+                {
+                    id: t6,
+                    type: 'custom',
+                    position: { x: 700, y: 650 },
+                    data: {
+                        label: 'Archive Spam',
+                        type: 'data_tool',
+                        config: {
+                            integrationId: 'google_gmail',
+                            actionId: 'delete_archive',
+                            rfType: 'custom',
+                            originalType: 'data_tool',
+                            messageId: '{{trigger.id}}',
+                            actionType: 'archive',
+                        }
+                    } as unknown as NodeData,
+                },
+            ];
+
+            const templateEdges: Edge[] = [
+                { id: crypto.randomUUID(), source: t1, target: t2, animated: true },
+                { id: crypto.randomUUID(), source: t2, target: t3, animated: true },
+                { id: crypto.randomUUID(), source: t3, target: t4, animated: true, sourceHandle: 'true', label: '✅ Support' },
+                { id: crypto.randomUUID(), source: t3, target: t5, animated: true, sourceHandle: 'false', label: '💼 Sales' },
+                { id: crypto.randomUUID(), source: t3, target: t6, animated: true, sourceHandle: 'false', label: '🗑 Spam' },
+            ];
+
+            setNodes(templateNodes);
+            setEdges(templateEdges);
+            setWorkflowName('Smart Email Auto-Responder');
+            toast.success('📧 Smart Email Auto-Responder template loaded!', { duration: 4000 });
+        } else if (templateId === 'telegram_resume_screener') {
+            const nTrigger = crypto.randomUUID();
+            const nFile = crypto.randomUUID();
+            const nReadableGate = crypto.randomUUID();
+            const nBadFileReply = crypto.randomUUID();
+            const nModel = crypto.randomUUID();
+            const nAnalyst = crypto.randomUUID();
+            const nRetry = crypto.randomUUID();
+            const nScoreGate = crypto.randomUUID();
+            const nShortlist = crypto.randomUUID();
+            const nReject = crypto.randomUUID();
+
+            const defaultJD = 'Junior Full-Stack Developer: React, TypeScript, Node.js, SQL, Git, REST APIs, good communication';
+
+            const templateNodes: Node<NodeData>[] = [
+                {
+                    id: nTrigger,
+                    type: 'custom',
+                    position: { x: 420, y: 30 },
+                    data: {
+                        label: 'Telegram Resume Trigger',
+                        type: 'trigger',
+                        config: {
+                            integrationId: 'telegram',
+                            actionId: 'telegram_message',
+                            rfType: 'custom',
+                            originalType: 'trigger',
+                            data: {
+                                botToken: '',
+                                text: '',
+                            },
+                        },
+                    } as unknown as NodeData,
+                },
+                {
+                    id: nFile,
+                    type: 'custom',
+                    position: { x: 420, y: 180 },
+                    data: {
+                        label: 'Extract Resume Text',
+                        type: 'tool',
+                        config: {
+                            integrationId: 'tool',
+                            actionId: 'file_reader',
+                            rfType: 'custom',
+                            originalType: 'tool',
+                            ephemeralInMemory: true,
+                            data: {
+                                fileId: '{{Telegram Resume Trigger.file_id}}',
+                                fileName: '{{Telegram Resume Trigger.file_name}}',
+                                mimeType: '{{Telegram Resume Trigger.mime_type}}',
+                                ephemeralInMemory: true,
+                                inlineText: '',
+                                inlineBase64: '',
+                            },
+                        },
+                    } as unknown as NodeData,
+                },
+                {
+                    id: nReadableGate,
+                    type: 'if_else',
+                    position: { x: 420, y: 340 },
+                    data: {
+                        label: 'Readable Resume Text?',
+                        type: 'logic_gate',
+                        config: {
+                            integrationId: 'if_else',
+                            actionId: 'condition',
+                            rfType: 'if_else',
+                            originalType: 'logic_gate',
+                            data: {
+                                leftValue: '{{Extract Resume Text.hasText}}',
+                                operator: 'equals',
+                                rightValue: 'true',
+                            },
+                        },
+                    } as unknown as NodeData,
+                },
+                {
+                    id: nBadFileReply,
+                    type: 'custom',
+                    position: { x: 760, y: 520 },
+                    data: {
+                        label: 'Reply: Unreadable File',
+                        type: 'social_action',
+                        config: {
+                            integrationId: 'telegram',
+                            actionId: 'send_message',
+                            rfType: 'custom',
+                            originalType: 'social_action',
+                            data: {
+                                botToken: '',
+                                chatId: '{{Telegram Resume Trigger.chat_id}}',
+                                text: "I couldn't read this file. Please send a text-based PDF or DOCX.",
+                            },
+                        },
+                    } as unknown as NodeData,
+                },
+                {
+                    id: nModel,
+                    type: 'custom',
+                    position: { x: 40, y: 520 },
+                    data: {
+                        label: 'Groq Chat Model',
+                        type: 'chat_model',
+                        config: {
+                            integrationId: 'groq',
+                            actionId: 'model',
+                            rfType: 'custom',
+                            originalType: 'chat_model',
+                            data: {
+                                model: 'qwen/qwen3.8-27b',
+                            },
+                        },
+                    } as unknown as NodeData,
+                },
+                {
+                    id: nAnalyst,
+                    type: 'ai_agent',
+                    position: { x: 320, y: 510 },
+                    data: {
+                        label: 'AI Resume Analyst',
+                        type: 'ai_action',
+                        config: {
+                            integrationId: 'groq',
+                            actionId: 'agent',
+                            rfType: 'ai_agent',
+                            originalType: 'ai_action',
+                            strictJson: true,
+                            skipMemory: true,
+                            jobDescription: defaultJD,
+                            data: {
+                                model: 'qwen/qwen3.8-27b',
+                                strictJson: true,
+                                skipMemory: true,
+                                jobDescription: defaultJD,
+                                systemPrompt: `You are an expert HR technical recruiter. Compare the candidate's resume against the Job Description and return STRICT JSON ONLY (no markdown, no explanation outside JSON) matching this exact schema:
+{"score": 0-100 integer, "matched_skills": ["..."], "missing_skills": ["..."], "years_experience": number, "summary": "2 short sentences"}`,
+                                userPrompt: `=== JOB DESCRIPTION ===
+{{jobDescription}}
+
+=== CANDIDATE RESUME TEXT ===
+{{Extract Resume Text.text}}`,
+                            },
+                        },
+                    } as unknown as NodeData,
+                },
+                {
+                    id: nRetry,
+                    type: 'retry',
+                    position: { x: 320, y: 710 },
+                    data: {
+                        label: 'Retry Invalid JSON',
+                        type: 'logic_gate',
+                        config: {
+                            integrationId: 'retry',
+                            actionId: 'retry',
+                            rfType: 'retry',
+                            originalType: 'retry',
+                            data: {
+                                maxAttempts: 2,
+                                delay: 2,
+                            },
+                        },
+                    } as unknown as NodeData,
+                },
+                {
+                    id: nScoreGate,
+                    type: 'if_else',
+                    position: { x: 320, y: 860 },
+                    data: {
+                        label: 'Score >= 70?',
+                        type: 'logic_gate',
+                        config: {
+                            integrationId: 'if_else',
+                            actionId: 'condition',
+                            rfType: 'if_else',
+                            originalType: 'logic_gate',
+                            data: {
+                                leftValue: '{{AI Resume Analyst.score}}',
+                                operator: 'greater_than_or_equal',
+                                rightValue: '70',
+                            },
+                        },
+                    } as unknown as NodeData,
+                },
+                {
+                    id: nShortlist,
+                    type: 'custom',
+                    position: { x: 110, y: 1050 },
+                    data: {
+                        label: 'Reply: SHORTLIST',
+                        type: 'social_action',
+                        config: {
+                            integrationId: 'telegram',
+                            actionId: 'send_message',
+                            rfType: 'custom',
+                            originalType: 'social_action',
+                            data: {
+                                botToken: '',
+                                chatId: '{{Telegram Resume Trigger.chat_id}}',
+                                text: `Candidate Score: {{AI Resume Analyst.score}}/100 ✅ SHORTLISTED
+Matched: {{AI Resume Analyst.matched_skills_text}}
+Missing: {{AI Resume Analyst.missing_skills_text}}
+Summary: {{AI Resume Analyst.summary}}`,
+                            },
+                        },
+                    } as unknown as NodeData,
+                },
+                {
+                    id: nReject,
+                    type: 'custom',
+                    position: { x: 540, y: 1050 },
+                    data: {
+                        label: 'Reply: REJECT',
+                        type: 'social_action',
+                        config: {
+                            integrationId: 'telegram',
+                            actionId: 'send_message',
+                            rfType: 'custom',
+                            originalType: 'social_action',
+                            data: {
+                                botToken: '',
+                                chatId: '{{Telegram Resume Trigger.chat_id}}',
+                                text: `Candidate Score: {{AI Resume Analyst.score}}/100 ❌ REJECTED
+Matched: {{AI Resume Analyst.matched_skills_text}}
+Missing: {{AI Resume Analyst.missing_skills_text}}
+Summary: {{AI Resume Analyst.summary}}`,
+                            },
+                        },
+                    } as unknown as NodeData,
+                },
+            ];
+
+            const templateEdges: Edge[] = [
+                { id: crypto.randomUUID(), source: nTrigger, target: nFile, animated: true },
+                { id: crypto.randomUUID(), source: nFile, target: nReadableGate, animated: true },
+                { id: crypto.randomUUID(), source: nReadableGate, target: nBadFileReply, sourceHandle: 'false', animated: true, label: 'Unreadable / Empty' },
+                { id: crypto.randomUUID(), source: nReadableGate, target: nAnalyst, sourceHandle: 'true', animated: true, label: 'Text Extracted' },
+                { id: crypto.randomUUID(), source: nModel, target: nAnalyst, targetHandle: 'chat_model', animated: true },
+                { id: crypto.randomUUID(), source: nAnalyst, target: nRetry, animated: true },
+                { id: crypto.randomUUID(), source: nRetry, target: nScoreGate, animated: true },
+                { id: crypto.randomUUID(), source: nScoreGate, target: nShortlist, sourceHandle: 'true', animated: true, label: 'SHORTLIST (>= 70)' },
+                { id: crypto.randomUUID(), source: nScoreGate, target: nReject, sourceHandle: 'false', animated: true, label: 'REJECT (< 70)' },
+            ];
+
+            setNodes(templateNodes);
+            setEdges(templateEdges);
+            setWorkflowName('Telegram Resume Screener');
+            toast.success('📄 Telegram Resume Screener template loaded (HR · 100% Free)!', { duration: 4000 });
+        } else if (templateId === 'ai_tech_radar_cve_copilot') {
+            const nTrigger = crypto.randomUUID();
+            const nMarket = crypto.randomUUID();
+            const nArxiv = crypto.randomUUID();
+            const nSecurity = crypto.randomUUID();
+            const nModel = crypto.randomUUID();
+            const nAgent = crypto.randomUUID();
+            const nGate = crypto.randomUUID();
+            const nAlertOut = crypto.randomUUID();
+            const nCleanOut = crypto.randomUUID();
+
+            const templateNodes: Node<NodeData>[] = [
+                {
+                    id: nTrigger,
+                    type: 'custom',
+                    position: { x: 420, y: 40 },
+                    data: {
+                        label: 'Topic & Package Input',
+                        type: 'trigger',
+                        config: {
+                            integrationId: 'webhook',
+                            actionId: 'receive',
+                            rfType: 'custom',
+                            originalType: 'trigger',
+                            data: {
+                                text: 'langchain',
+                                query: 'langchain',
+                            },
+                        },
+                    } as unknown as NodeData,
+                },
+                {
+                    id: nMarket,
+                    type: 'custom',
+                    position: { x: 80, y: 210 },
+                    data: {
+                        label: 'HN Market Pulse',
+                        type: 'api_action',
+                        config: {
+                            integrationId: 'market_pulse',
+                            actionId: 'hn_search',
+                            rfType: 'custom',
+                            originalType: 'api_action',
+                            data: {
+                                query: '{{Topic & Package Input.text}}',
+                                defaultQuery: 'langchain',
+                                limit: 4,
+                            },
+                        },
+                    } as unknown as NodeData,
+                },
+                {
+                    id: nArxiv,
+                    type: 'custom',
+                    position: { x: 420, y: 210 },
+                    data: {
+                        label: 'ArXiv Research Radar',
+                        type: 'api_action',
+                        config: {
+                            integrationId: 'arxiv_radar',
+                            actionId: 'search_papers',
+                            rfType: 'custom',
+                            originalType: 'api_action',
+                            data: {
+                                query: '{{Topic & Package Input.text}}',
+                                defaultQuery: 'langchain',
+                                maxResults: 4,
+                            },
+                        },
+                    } as unknown as NodeData,
+                },
+                {
+                    id: nSecurity,
+                    type: 'custom',
+                    position: { x: 760, y: 210 },
+                    data: {
+                        label: 'OSV Security & GitHub Audit',
+                        type: 'api_action',
+                        config: {
+                            integrationId: 'security_audit',
+                            actionId: 'scan_package',
+                            rfType: 'custom',
+                            originalType: 'api_action',
+                            data: {
+                                packageName: '{{Topic & Package Input.text}}',
+                                ecosystem: 'Auto',
+                                defaultQuery: 'langchain',
+                            },
+                        },
+                    } as unknown as NodeData,
+                },
+                {
+                    id: nModel,
+                    type: 'custom',
+                    position: { x: 100, y: 420 },
+                    data: {
+                        label: 'Groq Chat Model',
+                        type: 'chat_model',
+                        config: {
+                            integrationId: 'groq',
+                            actionId: 'model',
+                            rfType: 'custom',
+                            originalType: 'chat_model',
+                            data: {
+                                model: 'qwen/qwen3.8-27b',
+                            },
+                        },
+                    } as unknown as NodeData,
+                },
+                {
+                    id: nAgent,
+                    type: 'ai_agent',
+                    position: { x: 420, y: 410 },
+                    data: {
+                        label: 'AI Tech-Radar Analyst',
+                        type: 'ai_action',
+                        config: {
+                            integrationId: 'groq',
+                            actionId: 'agent',
+                            rfType: 'ai_agent',
+                            originalType: 'ai_action',
+                            data: {
+                                model: 'qwen/qwen3.8-27b',
+                                systemPrompt: `You are an Autonomous AI Tech-Radar, Research & DevSecOps Due-Diligence Copilot.
+Synthesize the three live intelligence feeds below into a crisp, high-signal Executive Briefing:
+1. **Market Demand & Developer Buzz** (from Hacker News)
+2. **Cutting-Edge Academic Research** (cite real ArXiv paper titles & dates)
+3. **Open-Source Adoption & CVE Security Risk** (cite GitHub stars & OSV vulnerability counts/IDs)
+4. **Adoption Verdict & Demand Score (1-100)** + concrete engineering recommendation.`,
+                                userPrompt: `Analyze technology/package: {{Topic & Package Input.text}}
+
+=== LIVE HACKER NEWS MARKET PULSE ===
+{{HN Market Pulse.summary}}
+
+=== LIVE ARXIV AI RESEARCH ===
+{{ArXiv Research Radar.summary}}
+
+=== LIVE OSV.DEV CVE & GITHUB AUDIT ===
+{{OSV Security & GitHub Audit.summary}}`,
+                            },
+                        },
+                    } as unknown as NodeData,
+                },
+                {
+                    id: nGate,
+                    type: 'if_else',
+                    position: { x: 420, y: 630 },
+                    data: {
+                        label: 'CVE Advisories Found?',
+                        type: 'logic_gate',
+                        config: {
+                            integrationId: 'if_else',
+                            actionId: 'condition',
+                            rfType: 'if_else',
+                            originalType: 'logic_gate',
+                            data: {
+                                leftValue: '{{OSV Security & GitHub Audit.vulnerabilityCount}}',
+                                operator: 'greater_than',
+                                rightValue: '0',
+                            },
+                        },
+                    } as unknown as NodeData,
+                },
+                {
+                    id: nAlertOut,
+                    type: 'custom',
+                    position: { x: 180, y: 820 },
+                    data: {
+                        label: 'Security Alert Brief',
+                        type: 'data_tool',
+                        config: {
+                            integrationId: 'crm_capture',
+                            actionId: 'capture',
+                            rfType: 'custom',
+                            originalType: 'data_tool',
+                            data: {
+                                resultType: 'security_alert',
+                                title: 'SECURITY ALERT: {{OSV Security & GitHub Audit.packageName}} ({{OSV Security & GitHub Audit.vulnerabilityCount}} CVEs)',
+                                tags: 'tech-radar,security-alert,cve,arxiv',
+                                sourceNodeId: nAgent,
+                            },
+                        },
+                    } as unknown as NodeData,
+                },
+                {
+                    id: nCleanOut,
+                    type: 'custom',
+                    position: { x: 660, y: 820 },
+                    data: {
+                        label: 'Clean Tech-Radar Digest',
+                        type: 'data_tool',
+                        config: {
+                            integrationId: 'crm_capture',
+                            actionId: 'capture',
+                            rfType: 'custom',
+                            originalType: 'data_tool',
+                            data: {
+                                resultType: 'tech_radar',
+                                title: 'CLEAN RADAR: {{Topic & Package Input.text}} — Adoption & Research Brief',
+                                tags: 'tech-radar,clean-audit,arxiv,market-pulse',
+                                sourceNodeId: nAgent,
+                            },
+                        },
+                    } as unknown as NodeData,
+                },
+            ];
+
+            const templateEdges: Edge[] = [
+                { id: crypto.randomUUID(), source: nTrigger, target: nMarket, animated: true },
+                { id: crypto.randomUUID(), source: nTrigger, target: nArxiv, animated: true },
+                { id: crypto.randomUUID(), source: nTrigger, target: nSecurity, animated: true },
+                { id: crypto.randomUUID(), source: nModel, target: nAgent, targetHandle: 'chat_model', animated: true },
+                { id: crypto.randomUUID(), source: nMarket, target: nAgent, animated: true },
+                { id: crypto.randomUUID(), source: nArxiv, target: nAgent, animated: true },
+                { id: crypto.randomUUID(), source: nSecurity, target: nAgent, animated: true },
+                { id: crypto.randomUUID(), source: nAgent, target: nGate, animated: true },
+                { id: crypto.randomUUID(), source: nGate, target: nAlertOut, sourceHandle: 'true', animated: true, label: 'CVEs > 0 (Alert)' },
+                { id: crypto.randomUUID(), source: nGate, target: nCleanOut, sourceHandle: 'false', animated: true, label: '0 CVEs (Clean)' },
+            ];
+
+            setNodes(templateNodes);
+            setEdges(templateEdges);
+            setWorkflowName('AI Tech-Radar, ArXiv & CVE Security Copilot');
+            toast.success('🚀 AI Tech-Radar & CVE Copilot loaded (100% Free Live APIs)!', { duration: 4000 });
+        }
+    }, [setNodes, setEdges, setWorkflowName]);
 
     const handleSave = async () => {
         setIsSaving(true);
@@ -891,14 +1558,21 @@ function BuilderContent() {
             const finalLogs = runner.getLogs();
             const allSuccess = finalLogs.every(l => l.status !== 'failed');
 
-            // 6. Update run record with final status + duration + serialised logs
+            // 6. Update run record with final status + duration + redacted serialised logs (never persist resume text)
             if (runRecordId) {
+                const sanitizedLogs = finalLogs.map((l) => {
+                    const out = l.output as Record<string, unknown> | undefined;
+                    if (out && out._redactFromPersistedLogs) {
+                        return { ...l, output: { ...out, text: '[REDACTED - PROCESSED IN MEMORY ONLY]', inlineBase64: undefined } };
+                    }
+                    return l;
+                });
                 const { error: updateErr } = await supabase
                     .from('workflow_runs')
                     .update({
                         status: allSuccess ? 'success' : 'failed',
                         duration_ms,
-                        logs: JSON.stringify(finalLogs),
+                        logs: JSON.stringify(sanitizedLogs),
                         completed_at: new Date().toISOString(),
                     })
                     .eq('id', runRecordId);
@@ -1032,6 +1706,40 @@ function BuilderContent() {
             <div className="flex-1 flex overflow-hidden">
                 {/* Node Palette — categorized with search */}
                 <div className="w-56 border-r border-[var(--border)] bg-[var(--card)]/50 flex flex-col hidden md:flex">
+                    {/* Templates */}
+                    <div className="p-2 border-b border-[var(--border)] bg-gradient-to-b from-violet-500/5 to-transparent">
+                        <p className="text-[9px] font-bold uppercase tracking-[0.1em] mb-1.5 opacity-70 ml-1 text-violet-400">⚡ Templates</p>
+                        <button
+                            onClick={() => loadTemplate('smart_email_responder')}
+                            className="w-full flex items-start gap-2 px-2 py-2 rounded-md border border-violet-500/20 bg-violet-500/5 hover:bg-violet-500/10 hover:border-violet-500/40 transition-all text-left group"
+                        >
+                            <span className="text-base shrink-0 mt-0.5">📧</span>
+                            <div className="min-w-0">
+                                <p className="text-[11px] font-semibold text-[var(--fg)] truncate leading-tight">Email Auto-Responder</p>
+                                <p className="text-[9px] text-(--muted-fg) leading-tight mt-0.5">Gmail → AI → Reply/Notion/Archive</p>
+                            </div>
+                        </button>
+                        <button
+                            onClick={() => loadTemplate('telegram_resume_screener')}
+                            className="w-full mt-1.5 flex items-start gap-2 px-2 py-2 rounded-md border border-teal-500/30 bg-teal-500/10 hover:bg-teal-500/20 hover:border-teal-500/50 transition-all text-left group"
+                        >
+                            <span className="text-base shrink-0 mt-0.5">📄</span>
+                            <div className="min-w-0">
+                                <p className="text-[11px] font-semibold text-teal-300 truncate leading-tight">Telegram Resume Screener</p>
+                                <p className="text-[9px] text-(--muted-fg) leading-tight mt-0.5">PDF/DOCX → Groq JSON → Shortlist/Reject</p>
+                            </div>
+                        </button>
+                        <button
+                            onClick={() => loadTemplate('ai_tech_radar_cve_copilot')}
+                            className="w-full mt-1.5 flex items-start gap-2 px-2 py-2 rounded-md border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 hover:border-emerald-500/50 transition-all text-left group"
+                        >
+                            <span className="text-base shrink-0 mt-0.5">🛡️</span>
+                            <div className="min-w-0">
+                                <p className="text-[11px] font-semibold text-emerald-300 truncate leading-tight">AI Tech-Radar & CVE Copilot</p>
+                                <p className="text-[9px] text-(--muted-fg) leading-tight mt-0.5">HN + ArXiv + OSV CVEs → AI → Alert</p>
+                            </div>
+                        </button>
+                    </div>
                     {/* Search */}
                     <div className="p-2.5 border-b border-[var(--border)]">
                         <div className="relative">
@@ -1087,8 +1795,10 @@ function BuilderContent() {
                         onConnect={onConnect}
                         onNodeClick={onNodeClick}
                         onEdgeDoubleClick={onEdgeDoubleClick}
+                        onEdgesDelete={() => toast.success('Connection removed')}
                         deleteKeyCode={['Backspace', 'Delete']}
                         nodeTypes={nodeTypes}
+                        edgeTypes={deletableEdgeTypes}
                         fitView
                         minZoom={0.2}
                         maxZoom={1.5}
@@ -1283,6 +1993,13 @@ function BuilderContent() {
                                         return <DataScrapingConfig node={selectedNode} updateNode={updateNode} />;
                                     }
 
+                                    // Free Public Intelligence Nodes
+                                    if (integId === 'arxiv_radar') return <ArxivRadarConfig node={selectedNode} updateNode={updateNode} />;
+                                    if (integId === 'security_audit') return <SecurityAuditConfig node={selectedNode} updateNode={updateNode} />;
+                                    if (integId === 'market_pulse') return <MarketPulseConfig node={selectedNode} updateNode={updateNode} />;
+                                    if (integId === 'geo_climate') return <GeoClimateConfig node={selectedNode} updateNode={updateNode} />;
+                                    if (integId === 'seismic_monitor') return <SeismicMonitorConfig node={selectedNode} updateNode={updateNode} />;
+
                                     // CRM Capture
                                     if (integId === 'crm_capture') return <CRMCaptureConfig node={selectedNode} updateNode={updateNode} />;
 
@@ -1374,7 +2091,7 @@ function BuilderContent() {
                                 <X className="w-4 h-4" />
                             </button>
                         </div>
-                        <div className="flex-1 overflow-y-auto space-y-1 custom-scrollbar pr-2 pt-2">
+                        <div className="flex-1 overflow-y-auto space-y-3 custom-scrollbar pr-2 pt-2">
                             {activeConsoleTab === 'logs' ? (
                                 <>
                                     {executionLogs.length === 0 && (
@@ -1383,45 +2100,148 @@ function BuilderContent() {
                                             <p>No local logs yet. Click &apos;Run&apos; to test.</p>
                                         </div>
                                     )}
-                                    {executionLogs.map((log, i) => (
-                                        <div key={i} className={cn(
-                                            "flex flex-col gap-1 border-l-2 pl-3 py-2 transition-colors",
-                                            log.status === 'running' ? "border-primary-500 bg-primary-500/5" :
-                                                log.status === 'error' ? "border-red-500 bg-red-500/5" : "border-emerald-500 bg-emerald-500/5"
-                                        )}>
-                                            <div className="flex items-center gap-4">
-                                                <span className="text-(--muted-fg) min-w-[80px] font-mono">{log.timestamp}</span>
-                                                <span className={cn(
-                                                    "font-bold uppercase text-[10px] px-1.5 py-0.5 rounded",
-                                                    log.status === 'running' ? "bg-primary-500/20 text-primary-500" :
-                                                        log.status === 'error' ? "bg-red-500/20 text-red-500" : "bg-emerald-500/20 text-emerald-500"
-                                                )}>
-                                                    {log.status}
-                                                </span>
-                                                <span className="text-[var(--fg)] font-medium">
-                                                    Node <span className="text-primary-400">{log.nodeId}</span>
-                                                </span>
-                                            </div>
-                                            <div className="text-[11px] mt-1">
-                                                {log.status === 'running' && <span className="text-(--muted-fg)">Processing node logic...</span>}
-                                                {log.status === 'success' && <span className="text-emerald-500/80">Execution completed successfully.</span>}
-                                                {log.status === 'error' && (
-                                                    <div className="space-y-1">
-                                                        <span className="text-red-500 font-bold">Error:</span>
-                                                        <p className="text-red-400 bg-red-950/20 p-2 rounded border border-red-500/20 break-words">
-                                                            {log.error || 'Unknown error occurred'}
-                                                        </p>
+                                    {(() => {
+                                        // Extract clean Final Output (AI text + captured route title) so user sees result immediately
+                                        const successLogs = executionLogs.filter(l => l.status === 'success' && l.output != null);
+                                        let finalText = '';
+                                        let finalTitle = '';
+                                        let finalBadge = '';
+
+                                        for (let idx = successLogs.length - 1; idx >= 0; idx--) {
+                                            const out = successLogs[idx].output as any;
+                                            if (out?.__crm_capture) {
+                                                if (!finalTitle && out.title) finalTitle = String(out.title);
+                                                if (!finalBadge && out.result_type) finalBadge = String(out.result_type).replace(/_/g, ' ').toUpperCase();
+                                                if (!finalText && out.data && typeof out.data === 'object') {
+                                                    if (typeof out.data.text === 'string') finalText = out.data.text;
+                                                    else {
+                                                        const nestedWithText = Object.values(out.data).find((v: any) => v && typeof v === 'object' && typeof v.text === 'string') as any;
+                                                        if (nestedWithText?.text) finalText = nestedWithText.text;
+                                                    }
+                                                }
+                                            }
+                                            if (!finalText && typeof out?.result?.text === 'string' && out.result.text.trim()) {
+                                                finalText = out.result.text;
+                                            }
+                                            if (!finalText && !(out?._redactFromPersistedLogs && out?.type === 'file_reader') && typeof out?.text === 'string' && out.text.trim()) {
+                                                finalText = out.text;
+                                            }
+                                        }
+
+                                        if (!finalText && !finalTitle) return null;
+
+                                        return (
+                                            <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/20 p-4 space-y-2.5 shadow-lg">
+                                                <div className="flex items-center justify-between gap-2 flex-wrap">
+                                                    <div className="flex items-center gap-2">
+                                                        <Sparkles className="w-4 h-4 text-emerald-400" />
+                                                        <span className="text-xs font-bold uppercase tracking-wider text-emerald-300">
+                                                            Final Output
+                                                        </span>
+                                                        {finalBadge && (
+                                                            <span className="px-2 py-0.5 rounded-full text-[9px] font-black bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                                                                {finalBadge}
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                    {finalText && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => {
+                                                                navigator.clipboard.writeText(finalText);
+                                                                toast.success('Final output copied!');
+                                                            }}
+                                                            className="px-2.5 py-1 rounded-md bg-emerald-600/80 hover:bg-emerald-500 text-white text-[10px] font-bold transition-colors cursor-pointer"
+                                                        >
+                                                            Copy Result
+                                                        </button>
+                                                    )}
+                                                </div>
+                                                {finalTitle && (
+                                                    <div className="text-xs font-bold text-white/90 bg-black/30 px-3 py-1.5 rounded-lg border border-white/10">
+                                                        {finalTitle}
+                                                    </div>
+                                                )}
+                                                {finalText && (
+                                                    <div className="text-xs font-sans leading-relaxed text-white/90 whitespace-pre-wrap bg-black/40 p-3.5 rounded-lg border border-white/10 max-h-72 overflow-y-auto custom-scrollbar">
+                                                        {finalText}
                                                     </div>
                                                 )}
                                             </div>
-                                            {log.output != null && (
-                                                <div className="mt-2 bg-[var(--muted)] p-2 rounded text-[10px] text-(--muted-fg) border border-[var(--border)] overflow-x-auto">
-                                                    <div className="font-bold mb-1 opacity-50 uppercase tracking-tighter">Output Data</div>
-                                                    <pre>{JSON.stringify(log.output, null, 2)}</pre>
-                                                </div>
-                                            )}
+                                        );
+                                    })()}
+
+                                    {executionLogs.length > 0 && (
+                                        <div className="space-y-1.5 pt-1">
+                                            <p className="text-[10px] font-bold uppercase tracking-wider text-white/40 px-1">
+                                                Step-by-Step Execution ({executionLogs.length} nodes)
+                                            </p>
+                                            {executionLogs.map((log, i) => {
+                                                const matchedNode = nodes.find(n => n.id === log.nodeId);
+                                                const nodeLabel = (matchedNode?.data as NodeData)?.label || log.nodeId;
+                                                const out = log.output as any;
+                                                let quickSummary = '';
+                                                if (log.status === 'success' && out && typeof out === 'object') {
+                                                    if (out.storyCount !== undefined) quickSummary = `${out.storyCount} HN stories · ${out.totalPoints} pts (${out.buzzLevel})`;
+                                                    else if (out.totalResults !== undefined) quickSummary = `${out.totalResults} ArXiv papers found`;
+                                                    else if (out.vulnerabilityCount !== undefined) quickSummary = `${out.vulnerabilityCount} CVEs (${out.riskLevel}) · GitHub ★ ${Number(out.githubStars || 0).toLocaleString()}`;
+                                                    else if (out.extractionFailed !== undefined) quickSummary = out.hasText ? `Extracted ${out.charCount} chars (${out.fileName})` : `Unreadable/empty file (${out.errorReason || 'no text'})`;
+                                                    else if (out.score !== undefined) quickSummary = `Candidate Score: ${out.score}/100 (${out.years_experience ?? 0} yrs)`;
+                                                    else if (out.ok && out.result?.text) quickSummary = `Telegram reply prepared`;
+                                                    else if (out.usAqi !== undefined) quickSummary = `${out.city}: ${out.tempC}°C · US AQI ${out.usAqi} (${out.aqiCategory})`;
+                                                    else if (out.quakeCount !== undefined) quickSummary = `${out.quakeCount} quakes · Max M${out.maxMagnitude} (${out.seismicRisk})`;
+                                                    else if (out.result?.hazardScore !== undefined) quickSummary = `Hazard Score: ${out.result.hazardScore}/100 (${out.result.riskTier})`;
+                                                    else if (out.branch !== undefined) quickSummary = `Condition evaluated → ${String(out.branch).toUpperCase()}`;
+                                                    else if (out.__crm_capture) quickSummary = `Captured: ${out.title}`;
+                                                    else if (typeof out.text === 'string') quickSummary = `${out.text.slice(0, 90).replace(/\s+/g, ' ')}...`;
+                                                }
+
+                                                return (
+                                                    <div key={i} className={cn(
+                                                        "flex flex-col gap-1 border-l-2 pl-3 py-2 rounded-r-lg transition-colors",
+                                                        log.status === 'running' ? "border-primary-500 bg-primary-500/5" :
+                                                            log.status === 'error' ? "border-red-500 bg-red-500/5" : "border-emerald-500/60 bg-white/[0.03]"
+                                                    )}>
+                                                        <div className="flex items-center justify-between gap-3 flex-wrap">
+                                                            <div className="flex items-center gap-3 min-w-0">
+                                                                <span className="text-white/40 text-[10px] font-mono shrink-0">{log.timestamp}</span>
+                                                                <span className={cn(
+                                                                    "font-bold uppercase text-[9px] px-1.5 py-0.5 rounded shrink-0",
+                                                                    log.status === 'running' ? "bg-primary-500/20 text-primary-400" :
+                                                                        log.status === 'error' ? "bg-red-500/20 text-red-400" : "bg-emerald-500/20 text-emerald-400"
+                                                                )}>
+                                                                    {log.status}
+                                                                </span>
+                                                                <span className="text-white font-semibold text-xs truncate">
+                                                                    {nodeLabel}
+                                                                </span>
+                                                            </div>
+                                                            {quickSummary && (
+                                                                <span className="text-[10px] text-emerald-300/80 font-sans truncate max-w-md">
+                                                                    {quickSummary}
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                        {log.status === 'error' && (
+                                                            <p className="text-red-400 bg-red-950/20 p-2 rounded border border-red-500/20 break-words text-[11px] mt-1">
+                                                                {log.error || 'Unknown error occurred'}
+                                                            </p>
+                                                        )}
+                                                        {log.output != null && (
+                                                            <details className="mt-1">
+                                                                <summary className="text-[10px] text-white/45 hover:text-white/80 cursor-pointer select-none">
+                                                                    View Raw JSON Output
+                                                                </summary>
+                                                                <pre className="mt-1.5 bg-[var(--muted)] p-2 rounded text-[10px] text-(--muted-fg) border border-[var(--border)] overflow-x-auto max-h-52">
+                                                                    {JSON.stringify(log.output, null, 2)}
+                                                                </pre>
+                                                            </details>
+                                                        )}
+                                                    </div>
+                                                );
+                                            })}
                                         </div>
-                                    ))}
+                                    )}
                                 </>
                             ) : (
                                 <div className="space-y-3">

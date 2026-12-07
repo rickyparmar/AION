@@ -19,6 +19,7 @@ import {
 import '@xyflow/react/dist/style.css';
 import { cn } from '@/lib/utils';
 import { nodeTypes as customNodeTypes, nodeColors, nodeIcons } from '@/components/workflow/NodeComponents';
+import { deletableEdgeTypes } from '@/components/workflow/DeletableEdge';
 import { Button } from '@/components/ui/button';
 import {
     AIAgentConfig, IfElseConfig, SwitchConfig, FilterConfig, ParallelConfig,
@@ -27,17 +28,200 @@ import {
     CRMCaptureConfig, APIConfig, ToolConfig, MemoryConfig, LoopConfig,
     DataScrapingConfig, JSONSearchConfig, StructurizerConfig,
     GoogleCalendarConfig, GoogleGmailConfig, SheetsConfig, DocsConfig,
-    DiscordConfig, AIConfig, FormTriggerConfig
+    DiscordConfig, AIConfig, FormTriggerConfig,
+    ArxivRadarConfig, SecurityAuditConfig, MarketPulseConfig, GeoClimateConfig, SeismicMonitorConfig
 } from '@/components/workflow/NodeConfigs';
-import { Settings, X, Loader2, Zap, Settings2, Trash, Package, ChevronDown, ChevronUp, Save, Check } from 'lucide-react';
+import { Settings, X, Loader2, Zap, Settings2, Trash, Package, ChevronDown, ChevronUp, Save, Check, Plus, ShoppingCart, Search, CreditCard, DollarSign, Sparkles, RefreshCw } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 const nodeTypes = customNodeTypes as any;
 
+export interface NodeCatalogItem {
+    id: string;
+    type: string;
+    label: string;
+    category: string;
+    description: string;
+    price: number;
+    importance: number;
+    config: any;
+}
+
+export const NODE_CATALOG: NodeCatalogItem[] = [
+    // ── TRIGGERS (Importance: 4, Add: $7 - $10) ────────────────────────
+    { id: 'cron', type: 'trigger', label: 'Schedule', category: 'TRIGGERS', description: 'Run workflow on a cron timer', price: 7.00, importance: 4, config: { integrationId: 'cron', actionId: 'schedule' } },
+    { id: 'aion_form', type: 'trigger', label: 'Aion Form', category: 'TRIGGERS', description: 'Trigger from Aion form submission', price: 7.00, importance: 4, config: { integrationId: 'form', actionId: 'on_submission' } },
+    { id: 'webhook', type: 'trigger', label: 'Webhook', category: 'TRIGGERS', description: 'Trigger via HTTP webhook POST request', price: 8.00, importance: 4, config: { integrationId: 'webhook', actionId: 'receive' } },
+    { id: 'telegram_msg', type: 'trigger', label: 'Telegram Message', category: 'TRIGGERS', description: 'Trigger when a Telegram message arrives', price: 9.00, importance: 4, config: { integrationId: 'telegram', actionId: 'telegram_message' } },
+    { id: 'gmail_trigger', type: 'trigger', label: 'Gmail Trigger', category: 'TRIGGERS', description: 'Trigger on new Gmail email', price: 10.00, importance: 4, config: { integrationId: 'google_gmail_trigger', actionId: 'on_new_email' } },
+
+    // ── AI (Importance: 8 - 10, Add: $14 - $20) ─────────────────────────
+    { id: 'memory_session', type: 'memory', label: 'Memory Session', category: 'AI', description: 'Session memory context manager', price: 14.00, importance: 8, config: { integrationId: 'memory', actionId: 'session' } },
+    { id: 'chat_model', type: 'chat_model', label: 'Chat Model', category: 'AI', description: 'Model connector node (Groq / Gemini / OpenAI)', price: 15.00, importance: 8, config: { integrationId: 'groq', model: 'qwen/qwen3.8-27b' } },
+    { id: 'chat_ai', type: 'ai_action', label: 'Chat AI', category: 'AI', description: 'Single prompt LLM text completion', price: 17.00, importance: 9, config: { integrationId: 'google_gemini', model: 'gemini-2.0-flash' } },
+    { id: 'ai_agent', type: 'ai_agent', label: 'AI Agent', category: 'AI', description: 'Autonomous LLM agent with tools and memory', price: 20.00, importance: 10, config: { integrationId: 'groq', model: 'qwen/qwen3.8-27b' } },
+
+    // ── SCRAPING (Importance: 6 - 8, Add: $10 - $15) ───────────────────
+    { id: 'html_to_markdown', type: 'data_scraping', label: 'HTML to Markdown', category: 'SCRAPING', description: 'Convert raw HTML into clean Markdown', price: 10.00, importance: 6, config: { integrationId: 'data_scraping', actionId: 'html_to_markdown' } },
+    { id: 'json_search', type: 'data_scraping', label: 'JSON Search', category: 'SCRAPING', description: 'Query structured JSON data with JSONPath', price: 11.00, importance: 6, config: { integrationId: 'data_scraping', actionId: 'json_search' } },
+    { id: 'web_scraper', type: 'data_scraping', label: 'Web Scraper', category: 'SCRAPING', description: 'Scrape text and links from web URLs', price: 13.00, importance: 7, config: { integrationId: 'data_scraping', actionId: 'scrape_url' } },
+    { id: 'ai_structurizer', type: 'data_scraping', label: 'AI Structurizer', category: 'SCRAPING', description: 'Extract clean schema fields using LLMs', price: 15.00, importance: 8, config: { integrationId: 'data_scraping', actionId: 'ai_structurizer' } },
+
+    // ── COMMUNICATION (Importance: 5, Add: $9 - $10) ──────────────────
+    { id: 'discord', type: 'social_action', label: 'Discord', category: 'COMMUNICATION', description: 'Post message to Discord webhook or channel', price: 9.00, importance: 5, config: { integrationId: 'discord', actionId: 'send_message' } },
+    { id: 'slack', type: 'social_action', label: 'Slack', category: 'COMMUNICATION', description: 'Send Slack channel notification', price: 10.00, importance: 5, config: { integrationId: 'slack', actionId: 'send_message' } },
+
+    // ── GOOGLE WORKSPACE (Importance: 7 - 8, Add: $13 - $15) ───────────
+    { id: 'google_calendar', type: 'api_action', label: 'Google Calendar', category: 'GOOGLE WORKSPACE', description: 'Create and query calendar events', price: 13.00, importance: 7, config: { integrationId: 'google_calendar', actionId: 'create_event' } },
+    { id: 'google_docs', type: 'api_action', label: 'Google Docs', category: 'GOOGLE WORKSPACE', description: 'Create and append documents', price: 14.00, importance: 7, config: { integrationId: 'google_docs', actionId: 'append_text' } },
+    { id: 'google_sheets', type: 'api_action', label: 'Google Sheets', category: 'GOOGLE WORKSPACE', description: 'Read and append rows to spreadsheets', price: 15.00, importance: 8, config: { integrationId: 'google_sheets', actionId: 'append_row' } },
+
+    // ── INTELLIGENCE (Importance: 6 - 7, Add: $12 - $14) ────────────────
+    { id: 'market_pulse', type: 'api_action', label: 'HN Market Pulse', category: 'INTELLIGENCE', description: 'Live Hacker News startup & developer demand (Free)', price: 12.00, importance: 6, config: { integrationId: 'market_pulse', actionId: 'hn_search' } },
+    { id: 'arxiv_radar', type: 'api_action', label: 'ArXiv Research Radar', category: 'INTELLIGENCE', description: 'Live AI & CS preprints from ArXiv.org (Free)', price: 13.00, importance: 7, config: { integrationId: 'arxiv_radar', actionId: 'search_papers' } },
+    { id: 'security_audit', type: 'api_action', label: 'OSV Security & GitHub Audit', category: 'INTELLIGENCE', description: 'Live CVE vulnerability scan + GitHub stars (Free)', price: 14.00, importance: 7, config: { integrationId: 'security_audit', actionId: 'scan_package' } },
+    { id: 'geo_climate', type: 'api_action', label: 'Live Weather & AQI Radar', category: 'INTELLIGENCE', description: 'Live weather, PM2.5, and US AQI for any city (Free)', price: 13.00, importance: 7, config: { integrationId: 'geo_climate', actionId: 'analyze_city' } },
+    { id: 'seismic_monitor', type: 'api_action', label: 'USGS Seismic Disaster Feed', category: 'INTELLIGENCE', description: 'Real-time USGS earthquake feed within radius (Free)', price: 14.00, importance: 7, config: { integrationId: 'seismic_monitor', actionId: 'scan_earthquakes' } },
+
+    // ── LOGIC (Importance: 1 - 2, Add: $5 - $7) ────────────────────────
+    { id: 'filter', type: 'logic_gate', label: 'Filter', category: 'LOGIC', description: 'Filter items matching conditions', price: 5.00, importance: 1, config: { integrationId: 'filter', actionId: 'evaluate' } },
+    { id: 'merge', type: 'logic_gate', label: 'Merge', category: 'LOGIC', description: 'Combine multiple execution branches', price: 5.00, importance: 1, config: { integrationId: 'merge', actionId: 'join' } },
+    { id: 'if_else', type: 'logic_gate', label: 'IF / ELSE', category: 'LOGIC', description: 'Conditional branch routing (True / False)', price: 6.00, importance: 2, config: { integrationId: 'if_else', actionId: 'evaluate' } },
+    { id: 'switch', type: 'logic_gate', label: 'Switch', category: 'LOGIC', description: 'Multi-branch pattern matching', price: 6.00, importance: 2, config: { integrationId: 'switch', actionId: 'evaluate' } },
+    { id: 'condition_group', type: 'logic_gate', label: 'Condition Group', category: 'LOGIC', description: 'Evaluate AND / OR logical groups', price: 6.00, importance: 2, config: { integrationId: 'condition_group', actionId: 'evaluate' } },
+    { id: 'retry', type: 'logic_gate', label: 'Retry', category: 'LOGIC', description: 'Auto-retry failed executions with backoff', price: 6.00, importance: 2, config: { integrationId: 'retry', actionId: 'retry' } },
+    { id: 'loop', type: 'logic_gate', label: 'Loop', category: 'LOGIC', description: 'Iterate over arrays or items', price: 7.00, importance: 2, config: { integrationId: 'loop', actionId: 'iterate' } },
+    { id: 'parallel', type: 'logic_gate', label: 'Parallel', category: 'LOGIC', description: 'Execute multiple downstream branches', price: 7.00, importance: 2, config: { integrationId: 'parallel', actionId: 'fork' } },
+
+    // ── UTILITY (Importance: 2 - 3, Add: $5 - $9) ──────────────────────
+    { id: 'delay_wait', type: 'delay', label: 'Delay / Wait', category: 'UTILITY', description: 'Pause execution for specified duration', price: 5.00, importance: 2, config: { integrationId: 'delay', actionId: 'wait' } },
+    { id: 'set_variable', type: 'data_tool', label: 'Set Variable', category: 'UTILITY', description: 'Transform and assign flow variables', price: 5.00, importance: 2, config: { integrationId: 'set_variable', actionId: 'set' } },
+    { id: 'crm_capture', type: 'data_tool', label: 'CRM Capture', category: 'UTILITY', description: 'Capture leads & outputs to CRM table', price: 6.00, importance: 3, config: { integrationId: 'crm_capture', actionId: 'save' } },
+    { id: 'file_tool', type: 'tool', label: 'File Tool', category: 'UTILITY', description: 'Read local files, PDFs, CSVs, or URLs', price: 7.00, importance: 3, config: { integrationId: 'tool', actionId: 'file_reader' } },
+    { id: 'notion', type: 'api_action', label: 'Notion', category: 'UTILITY', description: 'Read & write Notion pages or databases', price: 8.00, importance: 3, config: { integrationId: 'notion', actionId: 'create_page' } },
+    { id: 'http_request', type: 'api_action', label: 'HTTP Request', category: 'UTILITY', description: 'Custom REST API fetch / POST / PUT', price: 8.00, importance: 3, config: { integrationId: 'api', actionId: 'request' } },
+    { id: 'code_js', type: 'code', label: 'Code (JS)', category: 'UTILITY', description: 'Run custom JavaScript script', price: 9.00, importance: 3, config: { integrationId: 'code', actionId: 'execute' } },
+];
+
+const SPECIAL_RF_TYPES = new Set(['if_else', 'switch', 'parallel', 'condition_group', 'retry', 'ai_agent']);
+
+function getRfTypeForCatalogItem(item: NodeCatalogItem): string {
+    if (SPECIAL_RF_TYPES.has(item.id)) return item.id;
+    if (SPECIAL_RF_TYPES.has(item.type)) return item.type;
+    return 'custom';
+}
+
+function getCanvasNodeMeta(node: Node): { category: string; importance: number; catalogId: string | null } {
+    const nodeData = (node.data as any) || {};
+    const cfg = nodeData.config || {};
+    const integId = cfg.integrationId;
+    const actionId = cfg.actionId;
+    const logType = nodeData.type || node.type || '';
+
+    // Keep all triggers in TRIGGERS (importance 4) even if switched to Telegram/Gmail trigger
+    if (
+        logType === 'trigger' ||
+        cfg.originalType === 'trigger' ||
+        integId === 'cron' ||
+        integId === 'webhook' ||
+        integId === 'google_gmail_trigger' ||
+        integId === 'form' ||
+        integId === 'form_trigger'
+    ) {
+        const triggerMatch = NODE_CATALOG.find(
+            c => c.category === 'TRIGGERS' && c.config.integrationId === integId
+        );
+        return {
+            category: 'TRIGGERS',
+            importance: 4,
+            catalogId: triggerMatch?.id || (integId === 'form_trigger' ? 'aion_form' : null),
+        };
+    }
+
+    if (node.type === 'ai_agent' || logType === 'ai_agent' || (logType === 'ai_action' && actionId === 'agent')) {
+        return { category: 'AI', importance: 10, catalogId: 'ai_agent' };
+    }
+    if (logType === 'ai_action') {
+        return { category: 'AI', importance: 9, catalogId: 'chat_ai' };
+    }
+    if (logType === 'chat_model') {
+        return { category: 'AI', importance: 8, catalogId: 'chat_model' };
+    }
+    if (logType === 'memory' || integId === 'memory') {
+        return { category: 'AI', importance: 8, catalogId: 'memory_session' };
+    }
+    if (integId === 'telegram') {
+        return { category: 'COMMUNICATION', importance: 5, catalogId: null };
+    }
+    if (integId === 'google_gmail') {
+        return { category: 'GOOGLE WORKSPACE', importance: 8, catalogId: null };
+    }
+
+    const exactMatch = NODE_CATALOG.find(
+        c => c.config.integrationId === integId && (!actionId || c.config.actionId === actionId)
+    ) || NODE_CATALOG.find(c => c.config.integrationId === integId) || NODE_CATALOG.find(c => c.type === logType);
+
+    if (exactMatch) {
+        return { category: exactMatch.category, importance: exactMatch.importance, catalogId: exactMatch.id };
+    }
+
+    return { category: 'UTILITY', importance: 3, catalogId: null };
+}
+
+function getCatalogActionPricing(
+    item: NodeCatalogItem,
+    replacingNode: Node | null
+): { price: number; isFree: boolean; isSameNode: boolean; badgeText: string; reason: string } {
+    if (!replacingNode) {
+        return {
+            price: item.price,
+            isFree: false,
+            isSameNode: false,
+            badgeText: `$${item.price.toFixed(2)}`,
+            reason: `Add new ${item.category.toLowerCase()} node`,
+        };
+    }
+
+    const source = getCanvasNodeMeta(replacingNode);
+    const isSameNode = source.catalogId === item.id;
+
+    if (item.category === source.category) {
+        return {
+            price: 0,
+            isFree: true,
+            isSameNode,
+            badgeText: isSameNode ? 'CURRENT' : 'FREE',
+            reason: `Same section (${item.category}) — Free`,
+        };
+    }
+
+    if (item.importance <= source.importance) {
+        return {
+            price: 0,
+            isFree: true,
+            isSameNode: false,
+            badgeText: 'FREE',
+            reason: `Lower/equal importance than ${source.category} — Free`,
+        };
+    }
+
+    const diff = item.importance - source.importance;
+    const raw = Math.round(((diff / 6) * 7) + (item.price >= 15 ? 1 : 0));
+    const upgradePrice = Math.min(8, Math.max(1, raw));
+
+    return {
+        price: upgradePrice,
+        isFree: false,
+        isSameNode: false,
+        badgeText: `$${upgradePrice.toFixed(2)}`,
+        reason: `Higher importance (${source.category} → ${item.category})`,
+    };
+}
+
 interface BehaviorWorkflowEditorProps {
     instance: any;
     overrides: Record<string, string>;
-    onSaveOverride: (nodeId: string, property: string, value: string) => void;
+    onSaveOverride: (nodeId: string, property: string | null, value: any, updates?: Record<string, any>) => void;
     credentials: Record<string, { isValid: boolean }>;
     userIntegrations: any[];
     onSaveCredential: (key: string, value: string) => void;
@@ -118,6 +302,33 @@ function TriggerConfiguration({ node, updateNode, instanceId }: { node: Node, up
                 </div>
             )}
 
+            {isWebhook && (
+                <div className="space-y-2 p-2.5 bg-purple-500/5 border border-purple-500/20 rounded-lg">
+                    <div className="space-y-1">
+                        <label className="text-[10px] font-bold text-purple-400 uppercase tracking-tight">
+                            Test Input / Topic (For Run)
+                        </label>
+                        <input
+                            type="text"
+                            placeholder="e.g. langchain, nextjs, pytorch, fastapi"
+                            className="w-full bg-(--muted) border border-(--border) rounded-md px-2.5 py-1.5 text-[11px] text-(--fg) outline-none focus:ring-1 focus:ring-purple-500"
+                            value={(data.text as string) ?? (data.query as string) ?? ''}
+                            onChange={(e) => updateData({ text: e.target.value })}
+                        />
+                        <p className="text-[9px] text-(--muted-fg)">
+                            Enter any technology or package name here before clicking Run Workflow.
+                        </p>
+                    </div>
+                    <div className="space-y-1 pt-1 border-t border-purple-500/10">
+                        <label className="text-[9px] font-black text-purple-400/60 uppercase tracking-widest">Webhook URL</label>
+                        <div className="flex gap-1">
+                            <input readOnly value={webhookUrl} className="flex-1 bg-black/20 border-none rounded px-2 py-1 text-[8px] font-mono text-purple-300" />
+                            <button onClick={() => { navigator.clipboard.writeText(webhookUrl); toast.success('URL Copied'); }} className="px-2 py-1 bg-purple-500 rounded text-[8px] font-black text-white">Copy</button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
             {isTelegram && (
                 <div className="space-y-3 p-2.5 bg-sky-500/5 border border-sky-500/10 rounded-lg">
                     <div className="space-y-1">
@@ -158,8 +369,13 @@ export function BehaviorWorkflowEditor({ instance, overrides, onSaveOverride,   
     const workflow = instance?.listing?.workflow || { nodes: [], edges: [] };
     
     // Merge overrides and manage integration auto-binding (visual only)
+    const automationId = instance?.id || instance?.listing?.id || 'default';
+    const containerStorageKey = `workflow_container_${automationId}`;
+    const edgesStorageKey = `workflow_edges_${automationId}`;
+    const nodesStorageKey = `workflow_nodes_${automationId}`;
+
     const initialNodes = useMemo(() => {
-        return (workflow.nodes || []).map((n: any) => {
+        const baseNodes = (workflow.nodes || []).map((n: any) => {
             const config = { ...(n.data?.config || n.config || {}) };
             const data = { ...(config.data || {}) };
             
@@ -190,17 +406,13 @@ export function BehaviorWorkflowEditor({ instance, overrides, onSaveOverride,   
                 if (credentials['telegram']?.isValid) {
                     data.botToken = '••••••••••••••••••••••••';
                 } else {
-                    // Strip the creator's test bot token for the consumer
                     if (!overrides[`${n.id}.botToken`]) data.botToken = '';
                 }
-                
-                // Strip the creator's personal chat ID for the consumer
                 if (!overrides[`${n.id}.chatId`]) data.chatId = '';
             }
 
             config.data = data;
 
-            // Follow builder's mapping strategy perfectly
             const rfType = config.rfType || 'custom';
             const logType = config.originalType || n.type || n.data?.type || 'custom';
 
@@ -219,12 +431,33 @@ export function BehaviorWorkflowEditor({ instance, overrides, onSaveOverride,   
                 selectable: true,
             };
         });
-    }, [workflow.nodes, overrides, instance?.id, instance?.pricing_tier, credentials]);
 
-    const automationId = instance?.id || instance?.listing?.id || 'default';
-    const containerStorageKey = `workflow_container_${automationId}`;
-    const edgesStorageKey = `workflow_edges_${automationId}`;
-    const nodesStorageKey = `workflow_nodes_${automationId}`;
+        if (typeof window !== 'undefined') {
+            try {
+                const saved = localStorage.getItem(nodesStorageKey);
+                if (saved) {
+                    const parsed = JSON.parse(saved);
+                    if (Array.isArray(parsed)) {
+                        return parsed;
+                    }
+                }
+            } catch (e) {
+                console.error('Failed to parse saved nodes:', e);
+            }
+        }
+
+        const workflowNodesOverride = overrides['workflow_nodes'] ?? overrides[`${automationId}.workflow_nodes`];
+        if (workflowNodesOverride) {
+            try {
+                const parsed = typeof workflowNodesOverride === 'string' ? JSON.parse(workflowNodesOverride) : workflowNodesOverride;
+                if (Array.isArray(parsed)) {
+                    return parsed;
+                }
+            } catch (e) {}
+        }
+
+        return baseNodes;
+    }, [workflow.nodes, overrides, automationId, instance?.id, instance?.pricing_tier, credentials, nodesStorageKey]);
 
     const initialEdges = useMemo(() => {
         if (typeof window !== 'undefined') {
@@ -239,9 +472,10 @@ export function BehaviorWorkflowEditor({ instance, overrides, onSaveOverride,   
             }
         }
 
-        if (overrides['workflow_edges']) {
+        const workflowEdgesOverride = overrides['workflow_edges'] ?? overrides[`${automationId}.workflow_edges`];
+        if (workflowEdgesOverride) {
             try {
-                const parsed = JSON.parse(overrides['workflow_edges']);
+                const parsed = typeof workflowEdgesOverride === 'string' ? JSON.parse(workflowEdgesOverride) : workflowEdgesOverride;
                 if (Array.isArray(parsed)) return parsed;
             } catch (e) {}
         }
@@ -272,7 +506,7 @@ export function BehaviorWorkflowEditor({ instance, overrides, onSaveOverride,   
                 style: { stroke: '#a855f7', strokeWidth: 2 }
             };
         });
-    }, [workflow.edges, edgesStorageKey, overrides]);
+    }, [workflow.edges, edgesStorageKey, overrides, automationId]);
 
     const [nodes, setNodes, onNodesChange] = useNodesState(initialNodes);
     const [edges, setEdges, onEdgesChange] = useEdgesState(initialEdges);
@@ -289,6 +523,160 @@ export function BehaviorWorkflowEditor({ instance, overrides, onSaveOverride,   
     });
 
     const [isContainerOpen, setIsContainerOpen] = useState(true);
+
+    // Node Marketplace Catalog, Replace & Purchase State
+    const [isCatalogOpen, setIsCatalogOpen] = useState(false);
+    const [replacingNodeId, setReplacingNodeId] = useState<string | null>(null);
+    const [catalogSearch, setCatalogSearch] = useState('');
+    const [catalogCategory, setCatalogCategory] = useState('ALL');
+    const [selectedBuyNode, setSelectedBuyNode] = useState<NodeCatalogItem | null>(null);
+    const [isProcessingPayment, setIsProcessingPayment] = useState(false);
+    const [walletBalance, setWalletBalance] = useState<number>(50.00);
+
+    const replacingNode = useMemo(
+        () => (replacingNodeId ? nodes.find(n => n.id === replacingNodeId) || null : null),
+        [replacingNodeId, nodes]
+    );
+
+    const handleBuyAndDeployNode = useCallback((item: NodeCatalogItem) => {
+        const pricing = getCatalogActionPricing(item, replacingNode);
+        if (!pricing.isFree && walletBalance < pricing.price) {
+            toast.error(`Insufficient wallet balance ($${walletBalance.toFixed(2)}). Need $${pricing.price.toFixed(2)}.`);
+            return;
+        }
+
+        setIsProcessingPayment(true);
+        setTimeout(() => {
+            const newId = `node-${item.id}-${Date.now()}`;
+            const rfType = getRfTypeForCatalogItem(item);
+            const logicalType = item.id === 'ai_agent' ? 'ai_action' : item.type;
+
+            if (replacingNode) {
+                const oldLabel = (replacingNode.data as any)?.label || replacingNode.id;
+                const updatedNode: Node = {
+                    id: newId,
+                    type: rfType,
+                    position: { ...replacingNode.position },
+                    data: {
+                        label: item.label,
+                        type: logicalType,
+                        config: {
+                            ...item.config,
+                            label: item.label,
+                            rfType,
+                            originalType: logicalType,
+                            data: {},
+                        },
+                        instanceId: instance?.id,
+                    },
+                    draggable: true,
+                    selectable: true,
+                };
+
+                const updatedNodes = nodes.map(n => (n.id === replacingNode.id ? updatedNode : n));
+                const updatedEdges = edges.map(e => {
+                    if (e.source !== replacingNode.id && e.target !== replacingNode.id) return e;
+                    const remapped = {
+                        ...e,
+                        source: e.source === replacingNode.id ? newId : e.source,
+                        target: e.target === replacingNode.id ? newId : e.target,
+                    };
+                    if (e.source === replacingNode.id && rfType !== replacingNode.type) {
+                        delete (remapped as any).sourceHandle;
+                    }
+                    if (e.target === replacingNode.id && rfType !== replacingNode.type) {
+                        delete (remapped as any).targetHandle;
+                    }
+                    return remapped;
+                });
+
+                setNodes(updatedNodes);
+                setEdges(updatedEdges);
+
+                if (containerNodeIds.includes(replacingNode.id)) {
+                    const updatedContainer = containerNodeIds.map(id => (id === replacingNode.id ? newId : id));
+                    setContainerNodeIds(updatedContainer);
+                    try {
+                        localStorage.setItem(containerStorageKey, JSON.stringify(updatedContainer));
+                    } catch (e) {}
+                }
+
+                try {
+                    localStorage.setItem(nodesStorageKey, JSON.stringify(updatedNodes));
+                    localStorage.setItem(edgesStorageKey, JSON.stringify(updatedEdges));
+                } catch (e) {}
+
+                onSaveOverride(automationId, null, null, {
+                    workflow_nodes: JSON.stringify(updatedNodes),
+                    workflow_edges: JSON.stringify(updatedEdges),
+                });
+
+                if (!pricing.isFree) {
+                    setWalletBalance(prev => Number((prev - pricing.price).toFixed(2)));
+                }
+                setSelectedNodeId(newId);
+                toast.success(
+                    pricing.isFree
+                        ? `🔄 Replaced "${oldLabel}" with "${item.label}" (Free)`
+                        : `🔄 Upgraded "${oldLabel}" → "${item.label}" ($${pricing.price.toFixed(2)})`
+                );
+            } else {
+                const newNode: Node = {
+                    id: newId,
+                    type: rfType,
+                    position: {
+                        x: 280 + Math.floor(Math.random() * 80 - 40),
+                        y: 180 + Math.floor(Math.random() * 80 - 40),
+                    },
+                    data: {
+                        label: item.label,
+                        type: logicalType,
+                        config: {
+                            ...item.config,
+                            label: item.label,
+                            rfType,
+                            originalType: logicalType,
+                            data: {},
+                        },
+                        instanceId: instance?.id,
+                    },
+                    draggable: true,
+                    selectable: true,
+                };
+
+                const updatedNodes = [...nodes, newNode];
+                setNodes(updatedNodes);
+                try {
+                    localStorage.setItem(nodesStorageKey, JSON.stringify(updatedNodes));
+                } catch (e) {}
+                onSaveOverride(automationId, 'workflow_nodes', JSON.stringify(updatedNodes));
+
+                if (!pricing.isFree) {
+                    setWalletBalance(prev => Number((prev - pricing.price).toFixed(2)));
+                }
+                toast.success(`🎉 Purchased & deployed "${item.label}" ($${pricing.price.toFixed(2)})!`);
+            }
+
+            setIsProcessingPayment(false);
+            setSelectedBuyNode(null);
+            setIsCatalogOpen(false);
+            setReplacingNodeId(null);
+        }, 600);
+    }, [
+        replacingNode,
+        walletBalance,
+        nodes,
+        edges,
+        containerNodeIds,
+        containerStorageKey,
+        nodesStorageKey,
+        edgesStorageKey,
+        automationId,
+        onSaveOverride,
+        instance?.id,
+        setNodes,
+        setEdges,
+    ]);
 
     useEffect(() => {
         if (typeof window === 'undefined') return;
@@ -319,11 +707,6 @@ export function BehaviorWorkflowEditor({ instance, overrides, onSaveOverride,   
             return updated;
         });
     }, [containerStorageKey, nodes]);
-
-    // Keep nodes array synced if overrides change externally
-    useEffect(() => {
-        setNodes(initialNodes);
-    }, [initialNodes, setNodes]);
 
     const displayNodes = useMemo(() => {
         return nodes
@@ -405,13 +788,45 @@ export function BehaviorWorkflowEditor({ instance, overrides, onSaveOverride,   
         try {
             localStorage.setItem(edgesStorageKey, JSON.stringify(edges));
             localStorage.setItem(nodesStorageKey, JSON.stringify(nodes));
-            onSaveOverride(automationId, 'workflow_edges', JSON.stringify(edges));
+            onSaveOverride(automationId, null, null, {
+                workflow_nodes: JSON.stringify(nodes),
+                workflow_edges: JSON.stringify(edges),
+            });
             toast.success('Workflow layout & edge connections saved!');
         } catch (e) {
             console.error('Failed to save workflow:', e);
             toast.error('Failed to save workflow');
         }
     }, [edges, nodes, edgesStorageKey, nodesStorageKey, automationId, onSaveOverride]);
+
+    const handleDeleteNode = useCallback((nodeId: string) => {
+        const targetNode = nodes.find(n => n.id === nodeId);
+        const nodeLabel = (targetNode?.data as any)?.label || nodeId;
+
+        if (!confirm(`Are you sure you want to delete "${nodeLabel}" from this workflow?`)) return;
+
+        const updatedNodes = nodes.filter(n => n.id !== nodeId);
+        const updatedEdges = edges.filter(e => e.source !== nodeId && e.target !== nodeId);
+
+        setNodes(updatedNodes);
+        setEdges(updatedEdges);
+
+        try {
+            localStorage.setItem(nodesStorageKey, JSON.stringify(updatedNodes));
+            localStorage.setItem(edgesStorageKey, JSON.stringify(updatedEdges));
+        } catch (e) {}
+
+        onSaveOverride(automationId, null, null, {
+            workflow_nodes: JSON.stringify(updatedNodes),
+            workflow_edges: JSON.stringify(updatedEdges),
+        });
+
+        if (selectedNodeId === nodeId) {
+            setSelectedNodeId(null);
+        }
+
+        toast.success(`🗑️ Deleted "${nodeLabel}" from workflow`);
+    }, [nodes, edges, nodesStorageKey, edgesStorageKey, automationId, onSaveOverride, selectedNodeId, setNodes, setEdges]);
 
     const selectedNode = nodes.find(n => n.id === selectedNodeId) || null;
 
@@ -457,7 +872,7 @@ export function BehaviorWorkflowEditor({ instance, overrides, onSaveOverride,   
 
         if (newConfig.integrationId !== oldConfigPayload.integrationId) {
             onSaveOverride(selectedNodeId, 'integrationId', newConfig.integrationId);
-            if (newConfig.integrationId === 'groq') onSaveOverride(selectedNodeId, 'model', 'llama-3.3-70b-versatile');
+            if (newConfig.integrationId === 'groq') onSaveOverride(selectedNodeId, 'model', 'qwen/qwen3.8-27b');
             if (newConfig.integrationId === 'google_gemini') onSaveOverride(selectedNodeId, 'model', 'gemini-2.0-flash');
             if (newConfig.integrationId === 'openai') onSaveOverride(selectedNodeId, 'model', 'gpt-4o-mini');
         }
@@ -496,7 +911,21 @@ export function BehaviorWorkflowEditor({ instance, overrides, onSaveOverride,   
                         onReconnect={onReconnect}
                         onEdgeClick={onEdgeClick}
                         onNodeClick={onNodeClick}
+                        onEdgesDelete={(deletedEdges) => {
+                            const deletedIds = new Set(deletedEdges.map((de) => de.id));
+                            const remaining = edges.filter((ed) => !deletedIds.has(ed.id));
+                            try {
+                                localStorage.setItem(edgesStorageKey, JSON.stringify(remaining));
+                            } catch {
+                                // ignore storage errors
+                            }
+                            onSaveOverride(automationId, 'workflow_edges', JSON.stringify(remaining));
+                            toast.success('Edge disconnected');
+                        }}
+                        onNodesDelete={(nodesToDelete) => nodesToDelete.forEach(n => handleDeleteNode(n.id))}
+                        deleteKeyCode={['Backspace', 'Delete']}
                         nodeTypes={nodeTypes}
+                        edgeTypes={deletableEdgeTypes}
                         nodesDraggable={true}
                         nodesConnectable={true}
                         edgesReconnectable={true}
@@ -599,7 +1028,281 @@ export function BehaviorWorkflowEditor({ instance, overrides, onSaveOverride,   
                                 )}
                             </div>
                         )}
+                        {/* Left Side ADD Button Below Container */}
+                        <div className="p-2 border-t border-(--border)/60 bg-(--card)/95 backdrop-blur-md">
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setReplacingNodeId(null);
+                                    setCatalogSearch('');
+                                    setCatalogCategory('ALL');
+                                    setIsCatalogOpen(true);
+                                }}
+                                className="w-full flex items-center justify-center gap-2 py-2 px-3 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white rounded-lg text-xs font-bold transition-all shadow-md active:scale-95 cursor-pointer"
+                            >
+                                <Plus className="w-4 h-4" />
+                                <ShoppingCart className="w-3.5 h-3.5" />
+                                <span>ADD NODE </span>
+                            </button>
+                        </div>
                     </div>
+
+                    {/* Node Store Catalog Drawer / Modal */}
+                    {isCatalogOpen && (
+                        <div className="absolute inset-0 z-30 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200">
+                            <div className="bg-(--card) border border-(--border) rounded-2xl w-full max-w-2xl max-h-[540px] flex flex-col shadow-2xl overflow-hidden">
+                                {/* Drawer Header */}
+                                <div className="px-5 py-4 border-b border-(--border) flex items-center justify-between bg-(--muted)/30">
+                                    <div className="flex items-center gap-2.5">
+                                        <div className={cn(
+                                            "p-2 rounded-xl",
+                                            replacingNode ? "bg-sky-500/10 text-sky-400" : "bg-emerald-500/10 text-emerald-400"
+                                        )}>
+                                            {replacingNode ? <RefreshCw className="w-5 h-5" /> : <ShoppingCart className="w-5 h-5" />}
+                                        </div>
+                                        <div>
+                                            <h3 className="text-sm font-black text-(--fg) uppercase tracking-wider">
+                                                {replacingNode
+                                                    ? `Replace Node: ${(replacingNode.data as any)?.label || replacingNode.id}`
+                                                    : 'Node Store & Catalog'}
+                                            </h3>
+                                            <p className="text-[10px] text-(--muted-fg)">
+                                                {replacingNode
+                                                    ? `Current section: ${getCanvasNodeMeta(replacingNode).category} · Same section or lower importance is FREE · Higher tier is $1 – $8`
+                                                    : 'Browse, buy, and add creator nodes to your workflow layout ($5 – $20)'}
+                                            </p>
+                                        </div>
+                                    </div>
+                                    <button 
+                                        onClick={() => {
+                                            setIsCatalogOpen(false);
+                                            setReplacingNodeId(null);
+                                        }}
+                                        className="p-1.5 rounded-lg text-(--muted-fg) hover:text-(--fg) hover:bg-(--muted) transition-colors"
+                                    >
+                                        <X className="w-4 h-4" />
+                                    </button>
+                                </div>
+
+                                {/* Controls: Search & Category Filter */}
+                                <div className="p-3 border-b border-(--border) space-y-2 bg-(--muted)/20">
+                                    <div className="relative">
+                                        <Search className="w-4 h-4 text-(--muted-fg) absolute left-3 top-2.5" />
+                                        <input 
+                                            type="text"
+                                            placeholder="Search nodes (e.g. AI Agent, Web Scraper, Code, Discord)..."
+                                            value={catalogSearch}
+                                            onChange={(e) => setCatalogSearch(e.target.value)}
+                                            className="w-full bg-(--muted) border border-(--border) rounded-xl pl-9 pr-3 py-2 text-xs text-(--fg) outline-none focus:ring-1 focus:ring-emerald-500"
+                                        />
+                                    </div>
+
+                                    {/* Category Filter Pills */}
+                                    <div className="flex gap-1.5 overflow-x-auto custom-scrollbar pb-1 text-[10px] font-bold">
+                                        {['ALL', 'TRIGGERS', 'AI', 'INTELLIGENCE', 'SCRAPING', 'COMMUNICATION', 'GOOGLE WORKSPACE', 'LOGIC', 'UTILITY'].map(cat => (
+                                            <button
+                                                key={cat}
+                                                onClick={() => setCatalogCategory(cat)}
+                                                className={cn(
+                                                    "px-2.5 py-1 rounded-lg transition-all shrink-0 uppercase tracking-tight",
+                                                    catalogCategory === cat 
+                                                        ? "bg-emerald-500 text-white shadow-sm" 
+                                                        : "bg-(--muted) text-(--muted-fg) hover:text-(--fg)"
+                                                )}
+                                            >
+                                                {cat}
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
+
+                                {/* Catalog Node Grid */}
+                                <div className="p-4 overflow-y-auto custom-scrollbar grid grid-cols-2 gap-3 flex-1">
+                                    {NODE_CATALOG
+                                        .filter(item => {
+                                            const matchesCat = catalogCategory === 'ALL' || item.category === catalogCategory;
+                                            const matchesQuery = !catalogSearch || 
+                                                item.label.toLowerCase().includes(catalogSearch.toLowerCase()) || 
+                                                item.description.toLowerCase().includes(catalogSearch.toLowerCase());
+                                            return matchesCat && matchesQuery;
+                                        })
+                                        .map(item => {
+                                            const colors = nodeColors[item.type] || nodeColors.input;
+                                            const IconComp = nodeIcons[item.type] || Settings2;
+                                            const pricing = getCatalogActionPricing(item, replacingNode);
+
+                                            return (
+                                                <div 
+                                                    key={item.id}
+                                                    className={cn(
+                                                        "p-3 bg-(--muted)/30 border rounded-xl flex flex-col justify-between transition-all group",
+                                                        pricing.isSameNode
+                                                            ? "border-(--border)/50 opacity-60"
+                                                            : "border-(--border) hover:border-emerald-500/40 hover:bg-(--muted)/60"
+                                                    )}
+                                                >
+                                                    <div className="space-y-2">
+                                                        <div className="flex items-center justify-between">
+                                                            <div className="flex items-center gap-2">
+                                                                <div className={cn("p-1.5 rounded-lg", colors.bg)}>
+                                                                    <IconComp className={cn("w-4 h-4", colors.icon)} />
+                                                                </div>
+                                                                <div>
+                                                                    <h4 className="text-xs font-bold text-(--fg) group-hover:text-emerald-400 transition-colors">
+                                                                        {item.label}
+                                                                    </h4>
+                                                                    <span className="text-[8px] font-black uppercase text-(--muted-fg) tracking-wider">
+                                                                        {item.category}
+                                                                    </span>
+                                                                </div>
+                                                            </div>
+
+                                                            {/* Price Badge */}
+                                                            <span className={cn(
+                                                                "px-2 py-0.5 rounded-full text-[10px] font-black border",
+                                                                pricing.isSameNode
+                                                                    ? "bg-slate-500/20 border-slate-500/40 text-slate-300"
+                                                                    : pricing.isFree
+                                                                        ? "bg-emerald-500/20 border-emerald-500/40 text-emerald-300"
+                                                                        : "bg-purple-500/20 border-purple-500/40 text-purple-300"
+                                                            )}>
+                                                                {pricing.badgeText}
+                                                            </span>
+                                                        </div>
+
+                                                        <p className="text-[10px] text-(--muted-fg) leading-relaxed line-clamp-2">
+                                                            {item.description}
+                                                        </p>
+                                                        {replacingNode && !pricing.isSameNode && (
+                                                            <p className={cn(
+                                                                "text-[9px] font-semibold",
+                                                                pricing.isFree ? "text-emerald-400" : "text-purple-300"
+                                                            )}>
+                                                                {pricing.reason}
+                                                            </p>
+                                                        )}
+                                                    </div>
+
+                                                    <button
+                                                        type="button"
+                                                        disabled={pricing.isSameNode}
+                                                        onClick={() => setSelectedBuyNode(item)}
+                                                        className={cn(
+                                                            "mt-3 w-full py-1.5 px-2 rounded-lg text-[10px] font-bold flex items-center justify-center gap-1.5 transition-all shadow-sm",
+                                                            pricing.isSameNode
+                                                                ? "bg-(--muted) text-(--muted-fg) cursor-not-allowed"
+                                                                : replacingNode
+                                                                    ? pricing.isFree
+                                                                        ? "bg-sky-600 hover:bg-sky-500 text-white active:scale-95 cursor-pointer"
+                                                                        : "bg-purple-600 hover:bg-purple-500 text-white active:scale-95 cursor-pointer"
+                                                                    : "bg-emerald-600 hover:bg-emerald-500 text-white active:scale-95 cursor-pointer"
+                                                        )}
+                                                    >
+                                                        {replacingNode ? <RefreshCw className="w-3 h-3" /> : <ShoppingCart className="w-3 h-3" />}
+                                                        {pricing.isSameNode
+                                                            ? 'Current Node'
+                                                            : replacingNode
+                                                                ? pricing.isFree
+                                                                    ? 'Replace (Free)'
+                                                                    : `Pay $${pricing.price.toFixed(2)} & Replace`
+                                                                : `Buy & Add ($${pricing.price.toFixed(2)})`}
+                                                    </button>
+                                                </div>
+                                            );
+                                        })
+                                    }
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* Checkout & Payment Modal */}
+                    {selectedBuyNode && (() => {
+                        const modalPricing = getCatalogActionPricing(selectedBuyNode, replacingNode);
+                        const actionPrice = modalPricing.price;
+                        const isFreeAction = modalPricing.isFree;
+
+                        return (
+                            <div className="absolute inset-0 z-40 bg-black/70 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-200">
+                                <div className="bg-(--card) border border-(--border) rounded-2xl w-full max-w-md p-5 shadow-2xl space-y-4">
+                                    <div className="flex items-center justify-between border-b border-(--border) pb-3">
+                                        <div className="flex items-center gap-2">
+                                            {replacingNode ? <RefreshCw className="w-4 h-4 text-sky-400" /> : <Sparkles className="w-4 h-4 text-emerald-400" />}
+                                            <h3 className="text-xs font-black text-(--fg) uppercase tracking-wider">
+                                                {replacingNode
+                                                    ? (isFreeAction ? 'Confirm Replace Node' : 'Complete Node Upgrade')
+                                                    : 'Complete Purchase'}
+                                            </h3>
+                                        </div>
+                                        <button onClick={() => setSelectedBuyNode(null)} className="text-(--muted-fg) hover:text-(--fg)">
+                                            <X className="w-4 h-4" />
+                                        </button>
+                                    </div>
+
+                                    <div className="p-3 bg-(--muted)/40 border border-(--border) rounded-xl flex items-center justify-between gap-3">
+                                        <div className="min-w-0">
+                                            <p className="text-xs font-bold text-(--fg) truncate">
+                                                {replacingNode
+                                                    ? `${(replacingNode.data as any)?.label || replacingNode.id} → ${selectedBuyNode.label}`
+                                                    : selectedBuyNode.label}
+                                            </p>
+                                            <p className="text-[9px] text-(--muted-fg)">
+                                                {replacingNode ? modalPricing.reason : `Category: ${selectedBuyNode.category}`}
+                                            </p>
+                                        </div>
+                                        <span className="text-sm font-black text-emerald-400 font-mono shrink-0">
+                                            {isFreeAction ? 'FREE' : `$${actionPrice.toFixed(2)}`}
+                                        </span>
+                                    </div>
+
+                                    {!isFreeAction && (
+                                        <div className="space-y-2 text-xs">
+                                            <label className="text-[10px] font-bold text-(--muted-fg) uppercase">Select Payment Method</label>
+                                            <div className="space-y-1.5">
+                                                <div className="p-2.5 bg-emerald-500/10 border border-emerald-500/30 rounded-lg flex items-center justify-between text-xs">
+                                                    <div className="flex items-center gap-2">
+                                                        <CreditCard className="w-4 h-4 text-emerald-400" />
+                                                        <span className="font-semibold text-(--fg)">Aion Wallet Credits</span>
+                                                    </div>
+                                                    <span className="text-[10px] text-emerald-400 font-mono font-bold">
+                                                        Balance: ${walletBalance.toFixed(2)}
+                                                    </span>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    <div className="flex gap-2 pt-2">
+                                        <button
+                                            onClick={() => setSelectedBuyNode(null)}
+                                            className="flex-1 py-2 px-3 bg-(--muted) hover:bg-(--muted)/80 text-(--fg) rounded-xl text-xs font-bold transition-all"
+                                        >
+                                            Cancel
+                                        </button>
+                                        <button
+                                            disabled={isProcessingPayment}
+                                            onClick={() => handleBuyAndDeployNode(selectedBuyNode)}
+                                            className="flex-1 py-2 px-3 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all active:scale-95 disabled:opacity-50 cursor-pointer shadow-lg"
+                                        >
+                                            {isProcessingPayment ? (
+                                                <>
+                                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                                    {replacingNode ? 'Replacing...' : 'Deploying...'}
+                                                </>
+                                            ) : (
+                                                <>
+                                                    <Check className="w-3.5 h-3.5" />
+                                                    {replacingNode
+                                                        ? (isFreeAction ? 'Replace Node (Free)' : `Pay $${actionPrice.toFixed(2)} & Replace`)
+                                                        : `Pay $${actionPrice.toFixed(2)} & Add`}
+                                                </>
+                                            )}
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        );
+                    })()}
                 </div>
                 
                 {/* Node Configuration Sidebar */}
@@ -629,23 +1332,9 @@ export function BehaviorWorkflowEditor({ instance, overrides, onSaveOverride,   
                                     </div>
                                     <div className="flex items-center gap-1">
                                         <button 
-                                            onClick={async () => {
-                                                if (!confirm('Clear session memory? This will reset the chat history.')) return;
-                                                const { createClient } = await import('@/lib/supabase/client');
-                                                const supabase = createClient();
-                                                const config = nodeData.config || {};
-                                                const sessionId = config.data?.sessionId || config.sessionId || `session-${instance.id}-${selectedNodeId}`;
-                                                
-                                                if (sessionId) {
-                                                    const { error } = await supabase.from('workflow_sessions').delete().eq('session_id', sessionId);
-                                                    if (error) alert('Error: ' + error.message);
-                                                    else alert('Memory cleared! Now send a new message to your bot.');
-                                                } else {
-                                                    alert('Could not determine session ID.');
-                                                }
-                                            }}
+                                            onClick={() => handleDeleteNode(selectedNode.id)}
                                             className="p-1.5 rounded-md text-(--muted-fg) hover:text-red-500 hover:bg-red-500/10 transition-all"
-                                            title="Clear Memory"
+                                            title="Delete Node from Workflow"
                                         >
                                             <Trash className="w-3.5 h-3.5" />
                                         </button>
@@ -673,11 +1362,16 @@ export function BehaviorWorkflowEditor({ instance, overrides, onSaveOverride,   
 
                                             // Sub-Configuration Routing
                                             if (logType === 'trigger') {
-                                                if (integId === 'form_trigger') return <FormTriggerConfig node={selectedNode as any} updateNode={updateNodeConfig} workflowId={instance.id} />;
+                                                if (integId === 'form_trigger' || integId === 'form') return <FormTriggerConfig node={selectedNode as any} updateNode={updateNodeConfig} workflowId={instance.id} />;
                                                 return <TriggerConfiguration node={selectedNode as any} updateNode={updateNodeConfig} instanceId={instance.id} />;
                                             }
                                             
-                                            if (logType === 'ai_action' && selectedNode.type === 'ai_agent') {
+                                            if (
+                                                selectedNode.type === 'ai_agent' ||
+                                                logType === 'ai_agent' ||
+                                                nodeData.config?.rfType === 'ai_agent' ||
+                                                nodeData.config?.actionId === 'agent'
+                                            ) {
                                                 return <AIAgentConfig node={selectedNode as any} updateNode={updateNodeConfig} />;
                                             }
                                             if (logType === 'ai_action') return <AIConfig node={selectedNode as any} updateNode={updateNodeConfig} />;
@@ -720,10 +1414,15 @@ export function BehaviorWorkflowEditor({ instance, overrides, onSaveOverride,   
                                             
                                             if (integId === 'data_scraping') {
                                                 if (nodeData?.config?.actionId === 'json_search') return <JSONSearchConfig node={selectedNode as any} updateNode={updateNodeConfig} />;
-                                                if (nodeData?.config?.actionId === 'structurizer') return <StructurizerConfig node={selectedNode as any} updateNode={updateNodeConfig} />;
+                                                if (nodeData?.config?.actionId === 'structurizer' || nodeData?.config?.actionId === 'ai_structurizer') return <StructurizerConfig node={selectedNode as any} updateNode={updateNodeConfig} />;
                                                 return <DataScrapingConfig node={selectedNode as any} updateNode={updateNodeConfig} />;
                                             }
 
+                                            if (integId === 'arxiv_radar') return <ArxivRadarConfig node={selectedNode as any} updateNode={updateNodeConfig} />;
+                                            if (integId === 'security_audit') return <SecurityAuditConfig node={selectedNode as any} updateNode={updateNodeConfig} />;
+                                            if (integId === 'market_pulse') return <MarketPulseConfig node={selectedNode as any} updateNode={updateNodeConfig} />;
+                                            if (integId === 'geo_climate') return <GeoClimateConfig node={selectedNode as any} updateNode={updateNodeConfig} />;
+                                            if (integId === 'seismic_monitor') return <SeismicMonitorConfig node={selectedNode as any} updateNode={updateNodeConfig} />;
                                             if (integId === 'crm_capture') return <CRMCaptureConfig node={selectedNode as any} updateNode={updateNodeConfig} />;
                                             if (integId === 'api' || logType === 'api_action') return <APIConfig node={selectedNode as any} updateNode={updateNodeConfig} />;
 
@@ -760,6 +1459,29 @@ export function BehaviorWorkflowEditor({ instance, overrides, onSaveOverride,   
                                                 </Button>
                                             );
                                         })()}
+                                        <Button
+                                            type="button"
+                                            onClick={() => {
+                                                setReplacingNodeId(selectedNode.id);
+                                                setCatalogSearch('');
+                                                setCatalogCategory('ALL');
+                                                setIsCatalogOpen(true);
+                                            }}
+                                            variant="outline"
+                                            className="w-full h-8 text-[10px] font-bold uppercase tracking-wider transition-all gap-1.5 border bg-sky-500/10 text-sky-400 border-sky-500/30 hover:bg-sky-500/20 hover:border-sky-500/50 cursor-pointer"
+                                        >
+                                            <RefreshCw className="w-3.5 h-3.5" />
+                                            Replace Node
+                                        </Button>
+                                        <Button
+                                            type="button"
+                                            onClick={() => handleDeleteNode(selectedNode.id)}
+                                            variant="outline"
+                                            className="w-full h-8 text-[10px] font-bold uppercase tracking-wider transition-all gap-1.5 border bg-rose-500/10 text-rose-400 border-rose-500/30 hover:bg-rose-500/20 hover:border-rose-500/50 cursor-pointer"
+                                        >
+                                            <Trash className="w-3.5 h-3.5" />
+                                            Delete Node from Workflow
+                                        </Button>
                                         <Button 
                                             onClick={() => toast.success('Node configuration saved successfully')}
                                             className="w-full h-8 text-[10px] font-black uppercase tracking-widest bg-emerald-500 hover:bg-emerald-600 text-white"
