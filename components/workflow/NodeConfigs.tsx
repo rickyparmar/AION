@@ -107,6 +107,11 @@ export function AIAgentConfig({ node, updateNode }: { node: { data: { config?: R
         knowledgeBase?: string;
         knowledgeText?: string;
         jobDescription?: string;
+        topic?: string;
+        syllabus?: string;
+        studentCount?: number | string;
+        outputFormat?: string;
+        strictAssignments?: boolean;
     };
     const tools: string[] = data.tools || [];
 
@@ -187,6 +192,51 @@ export function AIAgentConfig({ node, updateNode }: { node: { data: { config?: R
                             value={String(data.jobDescription ?? config.jobDescription ?? '')}
                             onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => updateData({ jobDescription: e.target.value })}
                         />
+                    </div>
+                )}
+
+                {Boolean(data.studentCount !== undefined || config.studentCount !== undefined || data.strictAssignments || config.strictAssignments) && (
+                    <div className="space-y-2.5 pt-2 border-t border-[var(--border)]">
+                        <div className="space-y-1">
+                            <Label className="text-indigo-400">Topic / Subject</Label>
+                            <Input
+                                placeholder="e.g. DBMS Normalization & SQL Joins"
+                                value={String(data.topic ?? config.topic ?? '')}
+                                onChange={(e: React.ChangeEvent<HTMLInputElement>) => updateData({ topic: e.target.value })}
+                            />
+                        </div>
+                        <div className="space-y-1">
+                            <Label className="text-indigo-400">Syllabus / Units (Optional)</Label>
+                            <Textarea
+                                className="h-20 py-1 border-indigo-500/30"
+                                placeholder="Paste unit syllabus or key subtopics..."
+                                value={String(data.syllabus ?? config.syllabus ?? '')}
+                                onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => updateData({ syllabus: e.target.value })}
+                            />
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                            <div className="space-y-1">
+                                <Label className="text-indigo-400">Student Count</Label>
+                                <Input
+                                    type="number"
+                                    min={1}
+                                    max={50}
+                                    value={Number(data.studentCount ?? config.studentCount ?? 5)}
+                                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => updateData({ studentCount: Math.max(1, Math.min(50, Number(e.target.value) || 1)) })}
+                                />
+                            </div>
+                            <div className="space-y-1">
+                                <Label className="text-indigo-400">Export Format</Label>
+                                <Select
+                                    value={String(data.outputFormat ?? config.outputFormat ?? 'both')}
+                                    onChange={(e: React.ChangeEvent<HTMLSelectElement>) => updateData({ outputFormat: e.target.value })}
+                                >
+                                    <option value="both">Google Docs + Excel/Sheet</option>
+                                    <option value="doc">Google Docs Only</option>
+                                    <option value="sheet">Google Sheets (Excel)</option>
+                                </Select>
+                            </div>
+                        </div>
                     </div>
                 )}
 
@@ -1104,17 +1154,31 @@ export function SheetsConfig({ node, updateNode, googleIntegration, onConnectGoo
                 </Section>
             )}
 
-            {data.spreadsheetId && (
+            {(data.spreadsheetId || config.actionId === 'create_sheet') && (
                 <Section title="Operation" icon={Zap} color="text-amber-400">
                     <div className="space-y-3">
                         <div className="space-y-1">
                             <Label>Action</Label>
                             <Select value={config.actionId || 'append_row'} onChange={(e: any) => updateNode({ config: { ...config, actionId: e.target.value } })}>
+                                <option value="create_sheet">Create New Sheet &amp; Populate</option>
                                 <option value="append_row">Append Row</option>
                                 <option value="get_rows">Get Rows</option>
                                 <option value="update_row">Update Row</option>
                             </Select>
                         </div>
+
+                        {config.actionId === 'create_sheet' && (
+                            <div className="space-y-2">
+                                <div className="space-y-1">
+                                    <Label>New Spreadsheet Title</Label>
+                                    <Input placeholder="Assignments - {{trigger.topic}}" value={data.title || ''} onChange={(e: any) => updateData({ title: e.target.value })} />
+                                </div>
+                                <div className="space-y-1">
+                                    <Label>Rows (JSON 2D Array)</Label>
+                                    <Textarea className="h-24 font-mono text-[10px]" placeholder='[["Student", "Assignment"], ["Student 1", "Assignment 1"]]' value={typeof data.values === 'object' ? JSON.stringify(data.values, null, 2) : data.values || ''} onChange={(e: any) => updateData({ values: e.target.value })} />
+                                </div>
+                            </div>
+                        )}
 
                         {config.actionId === 'update_row' && (
                             <div className="space-y-1">

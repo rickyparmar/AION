@@ -1,23 +1,111 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { WorkflowRunner } from '@/lib/workflow/runner';
-import { WorkflowNode, WorkflowEdge } from '@/types';
+import { InstanceRunner } from '@/lib/workflow/instance-runner';
+
+interface RawNode {
+    id: string;
+    config?: Record<string, unknown>;
+    data?: { config?: Record<string, unknown> };
+}
+
+function findFormTriggerNode(instance: Record<string, unknown>): RawNode | null {
+    const overrides = (instance.config_overrides || {}) as Record<string, unknown>;
+    let candidateNodes: RawNode[] = [];
+
+    const workflowNodesOverride = overrides['workflow_nodes'] ?? overrides[`${instance.id}.workflow_nodes`];
+    if (workflowNodesOverride) {
+        try {
+            const parsed = typeof workflowNodesOverride === 'string'
+                ? JSON.parse(workflowNodesOverride)
+                : workflowNodesOverride;
+            if (Array.isArray(parsed)) candidateNodes = parsed;
+        } catch {
+            // fallback to workflow.nodes
+        }
+    }
+
+    if (candidateNodes.length === 0) {
+        const wf = instance.workflow as { nodes?: RawNode[] } | null;
+        candidateNodes = wf?.nodes || [];
+    }
+
+    return candidateNodes.find((n) => {
+        const cfg = n.data?.config || n.config;
+        return cfg?.integrationId === 'form_trigger';
+    }) || null;
+}
 
 /**
- * POST /api/form/submit/[instanceId]
- * Public endpoint for Aion Forms to trigger a workflow.
+ * GET /api/form/submit/[id]
+ * Returns public form configuration for an active instance with a form_trigger node.
+ */
+export async function GET(
+    _request: NextRequest,
+    context: { params: Promise<{ id: string }> }
+) {
+    const { id: instanceId } = await context.params;
+    const supabase = createAdminClient();
+
+    try {
+        const { data: instance, error: instError } = await supabase
+            .from('consumer_instances')
+            .select(`
+                id,
+                status,
+                config_overrides,
+                workflow:workflows (
+                    id,
+                    nodes:workflow_nodes (*)
+                )
+            `)
+            .eq('id', instanceId)
+            .single();
+
+        if (instError || !instance) {
+            return NextResponse.json({ error: 'Form not found' }, { status: 404 });
+        }
+        if (instance.status === 'paused') {
+            return NextResponse.json({ error: 'This form is currently inactive' }, { status: 403 });
+        }
+
+        const formNode = findFormTriggerNode(instance as unknown as Record<string, unknown>);
+        if (!formNode) {
+            return NextResponse.json({ error: 'This automation is not configured with a form' }, { status: 400 });
+        }
+
+        const cfg = formNode.data?.config || formNode.config || {};
+        const nodeData = (cfg.data || {}) as { formTitle?: string; formDescription?: string; fields?: unknown };
+        let fields: unknown[] = [];
+        try {
+            fields = typeof nodeData.fields === 'string' ? JSON.parse(nodeData.fields) : (Array.isArray(nodeData.fields) ? nodeData.fields : []);
+        } catch {
+            fields = [];
+        }
+
+        return NextResponse.json({
+            title: nodeData.formTitle || 'Aion Intake Form',
+            description: nodeData.formDescription || 'Please fill out the form below.',
+            fields,
+        });
+    } catch (err) {
+        console.error('[FORM GET ERROR]', err);
+        return NextResponse.json({ error: 'Failed to load form configuration' }, { status: 500 });
+    }
+}
+
+/**
+ * POST /api/form/submit/[id]
+ * Public endpoint for Aion Forms to trigger a deployed instance via InstanceRunner.
  */
 export async function POST(
     request: NextRequest,
     context: { params: Promise<{ id: string }> }
 ) {
     const { id: instanceId } = await context.params;
-    const body = await request.json().catch(() => ({}));
-
+    const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
     const supabase = createAdminClient();
 
     try {
-        // 1. Fetch the Instance and its Workflow
         const { data: instance, error: instError } = await supabase
             .from('consumer_instances')
             .select(`
@@ -40,112 +128,55 @@ export async function POST(
             return NextResponse.json({ error: 'Automation is paused' }, { status: 403 });
         }
 
-        const workflow = instance.workflow as any;
-        const nodes = workflow.nodes as WorkflowNode[];
-        const edges = workflow.edges as WorkflowEdge[];
-
-        // 2. Validation: Ensure the workflow HAS a form_trigger node
-        // This prevents this public endpoint from being used to trigger random workflows
-        const hasFormTrigger = nodes.some((n: any) => n.data?.config?.integrationId === 'form_trigger');
-        if (!hasFormTrigger) {
+        const formNode = findFormTriggerNode(instance as unknown as Record<string, unknown>);
+        if (!formNode) {
             return NextResponse.json({ error: 'This automation does not support form submissions' }, { status: 400 });
         }
 
-        // 3. Prepare Environment
-        const env = {
-            ...process.env as Record<string, string>,
-            ...(instance.credentials as Record<string, string> || {}),
-        };
+        const runner = new InstanceRunner(instanceId, instance.buyer_id);
+        const result = await runner.run(body);
 
-        // 4. Create Run Record
-        const { data: run, error: runError } = await supabase
-            .from('workflow_runs')
-            .insert({
-                workflow_id: workflow.id,
-                user_id: instance.buyer_id, // Attributed to the buyer
-                status: 'running',
-                started_at: new Date().toISOString(),
-                // metadata: { instance_id: instanceId, source: 'form_submit' }
-            })
-            .select()
-            .single();
+        const outputsObj = (result.outputs || {}) as Record<string, Record<string, unknown>>;
+        const urls: Array<{ label: string; url: string }> = [];
+        let previewText = '';
+        let csvContent = '';
 
-        if (runError) throw runError;
+        for (const out of Object.values(outputsObj)) {
+            if (out && typeof out.url === 'string' && out.url.startsWith('http')) {
+                const label = out.url.includes('/spreadsheets/')
+                    ? 'Open Google Sheet (Excel)'
+                    : out.url.includes('/document/')
+                        ? 'Open Google Doc'
+                        : 'Open Link';
+                urls.push({ label, url: out.url });
+            }
+            if (out && Array.isArray(out.assignments) && typeof out.text === 'string') {
+                previewText = out.text;
+            }
+            if (out && typeof out.csvContent === 'string' && out.csvContent) {
+                csvContent = out.csvContent;
+            }
+        }
 
-        // 5. Execute Runner (Non-blocking usually best for forms, but we can wait for a few seconds)
-        const runner = new WorkflowRunner(nodes, edges, env, instanceId);
-
-        // We execute and return success immediately to the client
-        // The runner handles the actual logic
-        runner.execute(body)
-            .then(async (results) => {
-                // 5.1 Persist Captured CRM Results
-                const captured = runner.getCapturedResults();
-                const resultsToInsert = captured.map(c => ({
-                    instance_id: instanceId,
-                    buyer_id: instance.buyer_id,
-                    workflow_id: workflow.id,
-                    run_id: run.id,
-                    result_type: c.result_type,
-                    title: c.title,
-                    data: c.data,
-                    tags: c.tags,
-                    metadata: c.metadata,
-                    created_at: c.captured_at
-                }));
-
-                // If no explicit CRM capture nodes, save the trigger data itself as a lead
-                if (resultsToInsert.length === 0) {
-                    resultsToInsert.push({
-                        instance_id: instanceId,
-                        buyer_id: instance.buyer_id,
-                        workflow_id: workflow.id,
-                        run_id: run.id,
-                        result_type: 'form_submission',
-                        title: `Form Submission — ${new Date().toLocaleDateString()}`,
-                        data: body,
-                        tags: ['form'],
-                        metadata: { source: 'aion_form' },
-                        created_at: new Date().toISOString()
-                    });
-                }
-
-                await supabase.from('consumer_results').insert(resultsToInsert);
-
-                // Update Run Record on success
-                await supabase.from('workflow_runs').update({
-                    status: 'success',
-                    completed_at: new Date().toISOString(),
-                    output: results,
-                    logs: JSON.stringify(runner.getLogs())
-                }).eq('id', run.id);
-
-                await supabase.rpc('increment_instance_runs', {
-                    inst_id: instanceId,
-                    is_success: true
-                });
-            })
-            .catch(async (execErr: any) => {
-                await supabase.from('workflow_runs').update({
-                    status: 'failed',
-                    completed_at: new Date().toISOString(),
-                    error: execErr.message,
-                    logs: JSON.stringify(runner.getLogs())
-                }).eq('id', run.id);
-
-                await supabase.rpc('increment_instance_runs', {
-                    inst_id: instanceId,
-                    is_success: false
-                });
-            });
+        if (!result.success) {
+            const firstErr = result.logs?.find((l) => l.status === 'failed')?.error || result.error || 'Workflow execution failed';
+            return NextResponse.json({
+                success: false,
+                error: firstErr,
+                urls,
+                previewText,
+                csvContent,
+            }, { status: 500 });
+        }
 
         return NextResponse.json({
             success: true,
-            message: 'Submission received',
-            runId: run.id
+            message: 'Submission processed successfully',
+            urls,
+            previewText,
+            csvContent,
         });
-
-    } catch (err: any) {
+    } catch (err) {
         console.error('[FORM SUBMIT ERROR]', err);
         return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
     }

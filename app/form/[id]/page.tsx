@@ -2,12 +2,28 @@
 
 import { useEffect, useState } from 'react';
 import { useParams, useSearchParams } from 'next/navigation';
-import { createClient } from '@/lib/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import { CheckCircle2, AlertCircle, Loader2, Sparkles } from 'lucide-react';
+import { CheckCircle2, AlertCircle, Loader2, Sparkles, ExternalLink, Download } from 'lucide-react';
 import toast from 'react-hot-toast';
+
+interface FormField {
+    name?: string;
+    label?: string;
+    type?: string;
+    required?: boolean;
+    placeholder?: string;
+    helpText?: string;
+    defaultValue?: string;
+    options?: string[];
+}
+
+interface FormConfigState {
+    title: string;
+    description: string;
+    fields: FormField[];
+}
 
 export default function PublicFormPage() {
     const params = useParams();
@@ -18,68 +34,42 @@ export default function PublicFormPage() {
     const [loading, setLoading] = useState(true);
     const [submitting, setSubmitting] = useState(false);
     const [submitted, setSubmitted] = useState(false);
+    const [submitResult, setSubmitResult] = useState<{
+        urls?: Array<{ label: string; url: string }>;
+        previewText?: string;
+        csvContent?: string;
+    } | null>(null);
     const [error, setError] = useState<string | null>(null);
-    const [config, setConfig] = useState<any>(null);
-    const [formData, setFormData] = useState<Record<string, any>>({});
-
-    const supabase = createClient();
+    const [config, setConfig] = useState<FormConfigState>({ title: '', description: '', fields: [] });
+    const [formData, setFormData] = useState<Record<string, string>>({});
 
     useEffect(() => {
         const fetchFormConfig = async () => {
             try {
-                // We fetch the instance and its workflow nodes to find the form trigger config
-                const { data: instance, error: instError } = await supabase
-                    .from('consumer_instances')
-                    .select(`
-                        id,
-                        status,
-                        workflow:workflows (
-                            nodes:workflow_nodes (*)
-                        )
-                    `)
-                    .eq('id', id)
-                    .single();
-
-                if (instError || !instance) {
-                    setError('Form not found');
+                const res = await fetch(`/api/form/submit/${id}`);
+                const data = await res.json();
+                if (!res.ok) {
+                    setError(data.error || 'Form not found');
                     return;
                 }
 
-                if (instance.status === 'paused') {
-                    setError('This form is currently inactive');
-                    return;
-                }
-
-                const workflow = (instance as any).workflow;
-                const nodes = workflow?.nodes || [];
-                const formNode = nodes.find((n: any) => n.data?.config?.integrationId === 'form_trigger');
-
-                if (!formNode) {
-                    setError('This automation is not configured with a form');
-                    return;
-                }
-
-                const nodeData = formNode.data?.config?.data || {};
-                let fields = [];
-                try {
-                    fields = typeof nodeData.fields === 'string' ? JSON.parse(nodeData.fields) : (nodeData.fields || []);
-                } catch (e) {
-                    console.error('Failed to parse form fields', e);
-                }
-
+                const fields: FormField[] = Array.isArray(data.fields) ? data.fields : [];
                 setConfig({
-                    title: nodeData.formTitle || 'Aion Intake Form',
-                    description: nodeData.formDescription || 'Please fill out the form below.',
-                    fields: fields
+                    title: data.title || 'Aion Intake Form',
+                    description: data.description || 'Please fill out the form below.',
+                    fields,
                 });
 
-                // Initialize form data
-                const initial: any = {};
-                fields.forEach((f: any) => initial[f.name || f.label] = '');
+                const initial: Record<string, string> = {};
+                fields.forEach((f) => {
+                    const key = f.name || f.label || '';
+                    if (key) {
+                        initial[key] = f.defaultValue ?? (Array.isArray(f.options) && f.options[0] ? f.options[0] : '');
+                    }
+                });
                 setFormData(initial);
-
-            } catch (err: any) {
-                setError(err.message);
+            } catch (err: unknown) {
+                setError(err instanceof Error ? err.message : 'Failed to load form');
             } finally {
                 setLoading(false);
             }
@@ -100,15 +90,20 @@ export default function PublicFormPage() {
                 body: JSON.stringify(formData),
             });
 
+            const resJson = await response.json();
             if (!response.ok) {
-                const resJson = await response.json();
                 throw new Error(resJson.error || 'Submission failed');
             }
 
+            setSubmitResult({
+                urls: resJson.urls || [],
+                previewText: resJson.previewText || '',
+                csvContent: resJson.csvContent || '',
+            });
             setSubmitted(true);
             toast.success('Submitted successfully!');
-        } catch (err: any) {
-            toast.error(err.message);
+        } catch (err: unknown) {
+            toast.error(err instanceof Error ? err.message : 'Submission failed');
         } finally {
             setSubmitting(false);
         }
@@ -139,17 +134,56 @@ export default function PublicFormPage() {
     if (submitted) {
         return (
             <div className={cn("min-h-screen flex items-center justify-center bg-[var(--bg)] p-4", isEmbed && "min-h-0 py-12")}>
-                <Card className="w-full max-w-md border-emerald-500/20 bg-emerald-500/5 shadow-2xl">
+                <Card className="w-full max-w-2xl border-emerald-500/20 bg-emerald-500/5 shadow-2xl">
                     <CardContent className="pt-8 text-center space-y-6">
-                        <div className="w-20 h-20 bg-emerald-500/20 rounded-full flex items-center justify-center mx-auto animate-bounce">
+                        <div className="w-20 h-20 bg-emerald-500/20 rounded-full flex items-center justify-center mx-auto">
                             <CheckCircle2 className="w-10 h-10 text-emerald-500" />
                         </div>
                         <div className="space-y-2">
-                            <h2 className="text-2xl font-bold text-[var(--fg)]">Thank You!</h2>
-                            <p className="text-[var(--muted-fg)] text-sm">{config.title} has been submitted successfully.</p>
+                            <h2 className="text-2xl font-bold text-[var(--fg)]">Completed!</h2>
+                            <p className="text-[var(--muted-fg)] text-sm">{config.title} has been processed.</p>
                         </div>
+                        {(submitResult?.urls?.length || submitResult?.csvContent) && (
+                            <div className="flex flex-wrap items-center justify-center gap-2.5">
+                                {submitResult?.urls?.map((u, i) => (
+                                    <a
+                                        key={i}
+                                        href={u.url}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-colors"
+                                    >
+                                        <ExternalLink className="w-3.5 h-3.5" />
+                                        {u.label}
+                                    </a>
+                                ))}
+                                {submitResult?.csvContent && (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            const blob = new Blob([submitResult.csvContent || ''], { type: 'text/csv;charset=utf-8;' });
+                                            const dl = URL.createObjectURL(blob);
+                                            const a = document.createElement('a');
+                                            a.href = dl;
+                                            a.download = 'student-assignments.csv';
+                                            a.click();
+                                            URL.revokeObjectURL(dl);
+                                        }}
+                                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold transition-colors cursor-pointer"
+                                    >
+                                        <Download className="w-3.5 h-3.5" />
+                                        Download Excel (.csv)
+                                    </button>
+                                )}
+                            </div>
+                        )}
+                        {submitResult?.previewText && (
+                            <pre className="text-left text-xs whitespace-pre-wrap bg-black/40 border border-white/10 rounded-xl p-4 max-h-80 overflow-y-auto text-white/90">
+                                {submitResult.previewText}
+                            </pre>
+                        )}
                         {!isEmbed && (
-                            <Button onClick={() => setSubmitted(false)} variant="outline" className="mt-4">
+                            <Button onClick={() => { setSubmitted(false); setSubmitResult(null); }} variant="outline" className="mt-4">
                                 Fill another response
                             </Button>
                         )}
@@ -188,36 +222,50 @@ export default function PublicFormPage() {
                     <CardContent className="pt-8 pb-10 px-8">
                         <form onSubmit={handleSubmit} className="space-y-8">
                             <div className="grid gap-6">
-                                {config.fields.map((field: any, idx: number) => (
+                                {config.fields.map((field: FormField, idx: number) => {
+                                    const fieldKey = field.name || field.label || `field-${idx}`;
+                                    return (
                                     <div key={idx} className="space-y-2.5">
                                         <label className="text-sm font-semibold text-[var(--fg)] ml-1 block">
-                                            {field.name || field.label}
+                                            {field.label || field.name}
                                             {field.required && <span className="text-red-500 ml-1">*</span>}
                                         </label>
 
                                         {field.type === 'textarea' ? (
                                             <textarea
                                                 required={field.required}
-                                                placeholder={field.placeholder || `Enter your ${field.name.toLowerCase()}...`}
-                                                className="min-h-[120px] w-full bg-[var(--bg)]/50 border-[var(--border)] rounded-xl focus:ring-2 focus:ring-violet-500 outline-none transition-all text-base px-4 py-3"
-                                                value={formData[field.name || field.label] || ''}
-                                                onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setFormData({ ...formData, [field.name || field.label]: e.target.value })}
+                                                placeholder={field.placeholder || `Enter your ${(field.name || field.label || '').toLowerCase()}...`}
+                                                className="min-h-[120px] w-full bg-[var(--bg)]/50 border border-[var(--border)] rounded-xl focus:ring-2 focus:ring-violet-500 outline-none transition-all text-base px-4 py-3"
+                                                value={formData[fieldKey] || ''}
+                                                onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setFormData({ ...formData, [fieldKey]: e.target.value })}
                                             />
+                                        ) : field.type === 'select' && Array.isArray(field.options) ? (
+                                            <select
+                                                required={field.required}
+                                                className="h-12 w-full bg-[var(--bg)]/50 border border-[var(--border)] rounded-xl focus:ring-2 focus:ring-violet-500 outline-none transition-all text-base px-4"
+                                                value={formData[fieldKey] || field.options[0] || ''}
+                                                onChange={(e) => setFormData({ ...formData, [fieldKey]: e.target.value })}
+                                            >
+                                                {field.options.map((opt: string) => (
+                                                    <option key={opt} value={opt}>{opt}</option>
+                                                ))}
+                                            </select>
                                         ) : (
                                             <Input
                                                 type={field.type || 'text'}
                                                 required={field.required}
-                                                placeholder={field.placeholder || `Enter your ${field.name.toLowerCase()}...`}
+                                                placeholder={field.placeholder || `Enter your ${(field.name || field.label || '').toLowerCase()}...`}
                                                 className="h-12 bg-[var(--bg)]/50 border-[var(--border)] focus:ring-2 focus:ring-violet-500 transition-all text-base px-4 rounded-xl shadow-sm"
-                                                value={formData[field.name || field.label] || ''}
-                                                onChange={(e) => setFormData({ ...formData, [field.name || field.label]: e.target.value })}
+                                                value={formData[fieldKey] || ''}
+                                                onChange={(e) => setFormData({ ...formData, [fieldKey]: e.target.value })}
                                             />
                                         )}
                                         {field.helpText && (
                                             <p className="text-xs text-[var(--muted-fg)] ml-1 opacity-70">{field.helpText}</p>
                                         )}
                                     </div>
-                                ))}
+                                    );
+                                })}
                             </div>
 
                             <div className="pt-6">
@@ -252,6 +300,6 @@ export default function PublicFormPage() {
 }
 
 // Utility for conditional class merging (if not already globally available)
-function cn(...classes: any[]) {
+function cn(...classes: Array<string | false | null | undefined>) {
     return classes.filter(Boolean).join(' ');
 }

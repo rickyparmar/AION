@@ -1374,6 +1374,203 @@ Synthesize the three live intelligence feeds below into a crisp, high-signal Exe
             setEdges(templateEdges);
             setWorkflowName('AI Tech-Radar, ArXiv & CVE Security Copilot');
             toast.success('🚀 AI Tech-Radar & CVE Copilot loaded (100% Free Live APIs)!', { duration: 4000 });
+        } else if (templateId === 'teacher_assignment_generator') {
+            const nTrigger = crypto.randomUUID();
+            const nModel = crypto.randomUUID();
+            const nGenerator = crypto.randomUUID();
+            const nRetry = crypto.randomUUID();
+            const nDocGate = crypto.randomUUID();
+            const nSheetGate = crypto.randomUUID();
+            const nGoogleDoc = crypto.randomUUID();
+            const nGoogleSheet = crypto.randomUUID();
+
+            const formFields = JSON.stringify([
+                { name: 'topic', label: 'Topic / Subject', type: 'text', required: false, placeholder: 'e.g. DBMS Normalization & SQL Joins' },
+                { name: 'syllabus', label: 'Syllabus / Units (Optional)', type: 'textarea', required: false, placeholder: 'Paste unit syllabus or key topics...' },
+                { name: 'studentCount', label: 'Number of Students', type: 'number', required: true, defaultValue: '5', placeholder: '5' },
+                { name: 'outputFormat', label: 'Output Format', type: 'select', required: true, options: ['both', 'doc', 'sheet'], defaultValue: 'both' },
+            ]);
+
+            const templateNodes: Node<NodeData>[] = [
+                {
+                    id: nTrigger,
+                    type: 'custom',
+                    position: { x: 420, y: 30 },
+                    data: {
+                        label: 'Teacher Intake Form',
+                        type: 'trigger',
+                        config: {
+                            integrationId: 'form_trigger',
+                            actionId: 'on_submit',
+                            rfType: 'custom',
+                            originalType: 'trigger',
+                            data: {
+                                formTitle: 'Teacher Unique Assignment Generator',
+                                formDescription: 'Enter a Topic or Syllabus and Student Count to generate unique assignments per student and export to Google Docs or Google Sheets (Excel).',
+                                fields: formFields,
+                            },
+                        },
+                    } as unknown as NodeData,
+                },
+                {
+                    id: nModel,
+                    type: 'custom',
+                    position: { x: 80, y: 200 },
+                    data: {
+                        label: 'Groq Chat Model',
+                        type: 'chat_model',
+                        config: {
+                            integrationId: 'groq',
+                            actionId: 'model',
+                            rfType: 'custom',
+                            originalType: 'chat_model',
+                            data: { model: 'qwen/qwen3.8-27b' },
+                        },
+                    } as unknown as NodeData,
+                },
+                {
+                    id: nGenerator,
+                    type: 'ai_agent',
+                    position: { x: 420, y: 200 },
+                    data: {
+                        label: 'AI Assignment Generator',
+                        type: 'ai_action',
+                        config: {
+                            integrationId: 'groq',
+                            actionId: 'agent',
+                            rfType: 'ai_agent',
+                            originalType: 'ai_action',
+                            strictAssignments: true,
+                            skipMemory: true,
+                            topic: 'Database Management Systems: Normalization & SQL Joins',
+                            syllabus: '',
+                            studentCount: 5,
+                            outputFormat: 'both',
+                            data: {
+                                model: 'qwen/qwen3.8-27b',
+                                strictAssignments: true,
+                                skipMemory: true,
+                                topic: 'Database Management Systems: Normalization & SQL Joins',
+                                syllabus: '',
+                                studentCount: 5,
+                                outputFormat: 'both',
+                                systemPrompt: 'You are an expert university instructor. Create unique, plagiarism-resistant individual assignments from the provided Topic and/or Syllabus for each student so no two students receive the same prompt.',
+                                userPrompt: 'Create {{studentCount}} different assignments mapped Student 1 - Assignment 1 through Student {{studentCount}} - Assignment {{studentCount}}.\n\nTopic: {{topic}}\nSyllabus:\n{{syllabus}}',
+                            },
+                        },
+                    } as unknown as NodeData,
+                },
+                {
+                    id: nRetry,
+                    type: 'custom',
+                    position: { x: 420, y: 370 },
+                    data: {
+                        label: 'Retry Invalid JSON',
+                        type: 'retry',
+                        config: {
+                            integrationId: 'retry',
+                            actionId: 'retry',
+                            rfType: 'retry',
+                            originalType: 'retry',
+                            data: { maxAttempts: 2, delay: 2 },
+                        },
+                    } as unknown as NodeData,
+                },
+                {
+                    id: nDocGate,
+                    type: 'if_else',
+                    position: { x: 160, y: 540 },
+                    data: {
+                        label: 'Export Google Docs?',
+                        type: 'logic_gate',
+                        config: {
+                            integrationId: 'if_else',
+                            actionId: 'condition',
+                            rfType: 'if_else',
+                            originalType: 'logic_gate',
+                            data: {
+                                leftValue: '{{AI Assignment Generator.wantsDoc}}',
+                                operator: 'equals',
+                                rightValue: 'true',
+                            },
+                        },
+                    } as unknown as NodeData,
+                },
+                {
+                    id: nSheetGate,
+                    type: 'if_else',
+                    position: { x: 680, y: 540 },
+                    data: {
+                        label: 'Export Excel / Sheet?',
+                        type: 'logic_gate',
+                        config: {
+                            integrationId: 'if_else',
+                            actionId: 'condition',
+                            rfType: 'if_else',
+                            originalType: 'logic_gate',
+                            data: {
+                                leftValue: '{{AI Assignment Generator.wantsSheet}}',
+                                operator: 'equals',
+                                rightValue: 'true',
+                            },
+                        },
+                    } as unknown as NodeData,
+                },
+                {
+                    id: nGoogleDoc,
+                    type: 'custom',
+                    position: { x: 160, y: 720 },
+                    data: {
+                        label: 'Create Google Doc',
+                        type: 'api_action',
+                        config: {
+                            integrationId: 'google_docs',
+                            actionId: 'create_doc',
+                            rfType: 'custom',
+                            originalType: 'api_action',
+                            data: {
+                                title: '{{AI Assignment Generator.docTitle}}',
+                                content: '{{AI Assignment Generator.docContent}}',
+                            },
+                        },
+                    } as unknown as NodeData,
+                },
+                {
+                    id: nGoogleSheet,
+                    type: 'custom',
+                    position: { x: 680, y: 720 },
+                    data: {
+                        label: 'Create Google Sheet (Excel)',
+                        type: 'api_action',
+                        config: {
+                            integrationId: 'google_sheets',
+                            actionId: 'create_sheet',
+                            rfType: 'custom',
+                            originalType: 'api_action',
+                            data: {
+                                title: '{{AI Assignment Generator.docTitle}}',
+                                sheetName: 'Assignments',
+                                values: '{{AI Assignment Generator.sheetValues}}',
+                            },
+                        },
+                    } as unknown as NodeData,
+                },
+            ];
+
+            const templateEdges: Edge[] = [
+                { id: crypto.randomUUID(), source: nTrigger, target: nGenerator, animated: true },
+                { id: crypto.randomUUID(), source: nModel, target: nGenerator, targetHandle: 'chat_model', animated: true },
+                { id: crypto.randomUUID(), source: nGenerator, target: nRetry, animated: true },
+                { id: crypto.randomUUID(), source: nRetry, target: nDocGate, animated: true },
+                { id: crypto.randomUUID(), source: nRetry, target: nSheetGate, animated: true },
+                { id: crypto.randomUUID(), source: nDocGate, target: nGoogleDoc, sourceHandle: 'true', animated: true, label: 'Doc Enabled' },
+                { id: crypto.randomUUID(), source: nSheetGate, target: nGoogleSheet, sourceHandle: 'true', animated: true, label: 'Excel/Sheet Enabled' },
+            ];
+
+            setNodes(templateNodes);
+            setEdges(templateEdges);
+            setWorkflowName('Teacher Unique Assignment Generator');
+            toast.success('🎓 Teacher Unique Assignment Generator loaded!', { duration: 4000 });
         }
     }, [setNodes, setEdges, setWorkflowName]);
 
@@ -1739,6 +1936,16 @@ Synthesize the three live intelligence feeds below into a crisp, high-signal Exe
                                 <p className="text-[9px] text-(--muted-fg) leading-tight mt-0.5">HN + ArXiv + OSV CVEs → AI → Alert</p>
                             </div>
                         </button>
+                        <button
+                            onClick={() => loadTemplate('teacher_assignment_generator')}
+                            className="w-full mt-1.5 flex items-start gap-2 px-2 py-2 rounded-md border border-indigo-500/30 bg-indigo-500/10 hover:bg-indigo-500/20 hover:border-indigo-500/50 transition-all text-left group"
+                        >
+                            <span className="text-base shrink-0 mt-0.5">🎓</span>
+                            <div className="min-w-0">
+                                <p className="text-[11px] font-semibold text-indigo-300 truncate leading-tight">Teacher Assignment Gen</p>
+                                <p className="text-[9px] text-(--muted-fg) leading-tight mt-0.5">Topic/Syllabus + N Students → Docs/Excel</p>
+                            </div>
+                        </button>
                     </div>
                     {/* Search */}
                     <div className="p-2.5 border-b border-[var(--border)]">
@@ -2101,14 +2308,25 @@ Synthesize the three live intelligence feeds below into a crisp, high-signal Exe
                                         </div>
                                     )}
                                     {(() => {
-                                        // Extract clean Final Output (AI text + captured route title) so user sees result immediately
+                                        // Extract clean Final Output (AI text + captured route title + generated Docs/Sheets URLs)
                                         const successLogs = executionLogs.filter(l => l.status === 'success' && l.output != null);
                                         let finalText = '';
                                         let finalTitle = '';
                                         let finalBadge = '';
+                                        const finalUrls: Array<{ label: string; url: string }> = [];
 
                                         for (let idx = successLogs.length - 1; idx >= 0; idx--) {
                                             const out = successLogs[idx].output as any;
+                                            if (typeof out?.url === 'string' && out.url.startsWith('http')) {
+                                                const label = out.url.includes('/spreadsheets/')
+                                                    ? 'Open Google Sheet (Excel)'
+                                                    : out.url.includes('/document/')
+                                                        ? 'Open Google Doc'
+                                                        : 'Open Link';
+                                                if (!finalUrls.some(u => u.url === out.url)) {
+                                                    finalUrls.unshift({ label, url: out.url });
+                                                }
+                                            }
                                             if (out?.__crm_capture) {
                                                 if (!finalTitle && out.title) finalTitle = String(out.title);
                                                 if (!finalBadge && out.result_type) finalBadge = String(out.result_type).replace(/_/g, ' ').toUpperCase();
@@ -2120,6 +2338,9 @@ Synthesize the three live intelligence feeds below into a crisp, high-signal Exe
                                                     }
                                                 }
                                             }
+                                            if (Array.isArray(out?.assignments) && typeof out?.text === 'string' && out.text.trim()) {
+                                                finalText = out.text;
+                                            }
                                             if (!finalText && typeof out?.result?.text === 'string' && out.result.text.trim()) {
                                                 finalText = out.result.text;
                                             }
@@ -2128,7 +2349,7 @@ Synthesize the three live intelligence feeds below into a crisp, high-signal Exe
                                             }
                                         }
 
-                                        if (!finalText && !finalTitle) return null;
+                                        if (!finalText && !finalTitle && finalUrls.length === 0) return null;
 
                                         return (
                                             <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/20 p-4 space-y-2.5 shadow-lg">
@@ -2157,6 +2378,21 @@ Synthesize the three live intelligence feeds below into a crisp, high-signal Exe
                                                         </button>
                                                     )}
                                                 </div>
+                                                {finalUrls.length > 0 && (
+                                                    <div className="flex flex-wrap gap-2">
+                                                        {finalUrls.map((u, idx) => (
+                                                            <a
+                                                                key={idx}
+                                                                href={u.url}
+                                                                target="_blank"
+                                                                rel="noreferrer"
+                                                                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold transition-colors"
+                                                            >
+                                                                {u.label} ↗
+                                                            </a>
+                                                        ))}
+                                                    </div>
+                                                )}
                                                 {finalTitle && (
                                                     <div className="text-xs font-bold text-white/90 bg-black/30 px-3 py-1.5 rounded-lg border border-white/10">
                                                         {finalTitle}

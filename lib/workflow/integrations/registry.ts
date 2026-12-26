@@ -627,13 +627,55 @@ registry.register({
                     console.log(`🧠 [AI AGENT] Loop iteration detected — skipping memory load for isolated proposal generation.`);
                 }
 
-                // Construct Prompt (including optional configurable jobDescription)
+                // Construct Prompt (including optional configurable jobDescription / teacher assignment params)
                 const strictJson = Boolean(config.strictJson || config.data?.strictJson);
+                const strictAssignments = Boolean(config.strictAssignments || config.data?.strictAssignments);
                 const jobDescription = String(config.jobDescription || config.data?.jobDescription || '').trim();
+
+                const pickTriggerOrConfig = (keys: string[], fallback = '') => {
+                    const trig = context?.trigger || {};
+                    for (const k of keys) {
+                        const tv = trig[k];
+                        if (tv !== undefined && tv !== null && String(tv).trim() !== '') return String(tv).trim();
+                    }
+                    for (const k of keys) {
+                        const cv = config[k] ?? config.data?.[k];
+                        if (cv !== undefined && cv !== null && String(cv).trim() !== '') return String(cv).trim();
+                    }
+                    return fallback;
+                };
+
+                const assignTopic = pickTriggerOrConfig(['topic', 'Topic', 'Topic / Subject', 'subject'], '');
+                const assignSyllabus = pickTriggerOrConfig(['syllabus', 'Syllabus', 'Syllabus (Optional)'], '');
+                const rawAssignCount = Number(pickTriggerOrConfig(['studentCount', 'student_count', 'Number of Students', 'students', 'count'], '5'));
+                const assignCount = Number.isFinite(rawAssignCount) ? Math.max(1, Math.min(50, Math.round(rawAssignCount))) : 5;
+                const rawOutputFmt = pickTriggerOrConfig(['outputFormat', 'output_format', 'Output Format', 'format'], 'both').toLowerCase();
+                const wantsDoc = rawOutputFmt.includes('doc') || rawOutputFmt === 'both' || (!rawOutputFmt.includes('sheet') && !rawOutputFmt.includes('excel'));
+                const wantsSheet = rawOutputFmt.includes('sheet') || rawOutputFmt.includes('excel') || rawOutputFmt === 'both';
+
                 let finalSystemPrompt = systemPrompt || "You are a helpful AI assistant.";
                 if (jobDescription) {
                     finalSystemPrompt = finalSystemPrompt.replace(/\{\{jobDescription\}\}/g, jobDescription);
                     userPrompt = userPrompt.replace(/\{\{jobDescription\}\}/g, jobDescription);
+                }
+                if (strictAssignments) {
+                    const topicDisplay = assignTopic || 'Derived from Syllabus';
+                    const syllabusDisplay = assignSyllabus || 'No separate syllabus text provided — base strictly on the Topic above.';
+                    const replaceTeacherVars = (s: string) =>
+                        s
+                            .replace(/\{\{topic\}\}/g, topicDisplay)
+                            .replace(/\{\{syllabus\}\}/g, syllabusDisplay)
+                            .replace(/\{\{studentCount\}\}/g, String(assignCount))
+                            .replace(/\{\{outputFormat\}\}/g, rawOutputFmt);
+                    finalSystemPrompt = replaceTeacherVars(finalSystemPrompt);
+                    userPrompt = replaceTeacherVars(userPrompt);
+                    if (!finalSystemPrompt.includes('ASSIGNMENT GENERATION RULES')) {
+                        finalSystemPrompt += `\n\nASSIGNMENT GENERATION RULES (STRICT JSON ONLY):
+- Generate EXACTLY ${assignCount} unique, non-overlapping assignments — one for each student from Student 1 to Student ${assignCount}.
+- Every student MUST receive a distinct problem statement, dataset/scenario, or case study derived strictly from the given Topic and/or Syllabus (never duplicate tasks across students).
+- Return STRICT JSON matching this exact schema (no markdown fences, no prose outside JSON):
+{"title":"Short Course/Topic Title","assignments":[{"student":"Student 1","assignment":"Assignment 1","title":"Unique Task Title","instructions":"2-3 clear sentences describing the exact unique task","deliverables":"Expected submission artifact"}]}`;
+                    }
                 }
                 if (strictJson && jobDescription && !finalSystemPrompt.includes('STRICT SCORING RUBRIC')) {
                     finalSystemPrompt += `\n\nSTRICT SCORING RUBRIC (score deterministically 0-100):
@@ -783,8 +825,10 @@ registry.register({
                             })),
                             { role: "user", content: userPrompt || "" }
                         ],
-                        ...(strictJson ? { temperature: 0 } : {}),
-                        max_tokens: primaryGroqModel === 'qwen/qwen3.8-27b' ? 900 : 2048
+                        ...(strictJson ? { temperature: 0 } : strictAssignments ? { temperature: 0.2 } : {}),
+                        max_tokens: strictAssignments
+                            ? (assignCount > 4 ? 3500 : 1800)
+                            : (primaryGroqModel === 'qwen/qwen3.8-27b' ? 900 : 2048)
                     };
 
                     if (!apiKey && typeof window !== 'undefined') {
@@ -831,8 +875,8 @@ registry.register({
                                     })),
                                     { role: "user", content: userPrompt || "" }
                                 ],
-                                ...(strictJson ? { temperature: 0 } : {}),
-                                max_tokens: 1024
+                                ...(strictJson ? { temperature: 0 } : strictAssignments ? { temperature: 0.2 } : {}),
+                                max_tokens: strictAssignments ? 3000 : 1024
                             };
 
                             // Attempt 1: Retrying fallback1 with ultra-compressed prompt
@@ -997,9 +1041,75 @@ registry.register({
                     };
                 }
 
+                // Optional Strict Teacher Assignment Batch validation & formatting
+                let assignmentFields: Record<string, any> = {};
+                if (strictAssignments) {
+                    const cleaned = String(aiResponseText || '')
+                        .replace(/^```json\s*/i, '')
+                        .replace(/^```\s*/i, '')
+                        .replace(/```\s*$/i, '')
+                        .trim();
+                    let parsed: any;
+                    try {
+                        parsed = JSON.parse(cleaned);
+                    } catch (parseErr: any) {
+                        throw new Error(`Invalid JSON output from Assignment Generator: ${parseErr.message}`);
+                    }
+                    if (!parsed || !Array.isArray(parsed.assignments) || parsed.assignments.length < assignCount) {
+                        const got = Array.isArray(parsed?.assignments) ? parsed.assignments.length : 0;
+                        throw new Error(`Expected ${assignCount} unique student assignments in JSON, got ${got}.`);
+                    }
+
+                    const normalized = parsed.assignments.slice(0, assignCount).map((item: any, idx: number) => {
+                        const num = idx + 1;
+                        return {
+                            student: `Student ${num}`,
+                            assignment: `Assignment ${num}`,
+                            pairLabel: `Student ${num} - Assignment ${num}`,
+                            title: String(item?.title || `Task ${num}`).trim(),
+                            instructions: String(item?.instructions || item?.description || '').trim(),
+                            deliverables: String(item?.deliverables || 'Submit solution report / code').trim(),
+                        };
+                    });
+
+                    const courseTitle = String(parsed.title || assignTopic || 'Course Assignments').trim();
+                    const docTitle = `Assignments - ${courseTitle} (${assignCount} Students)`;
+                    const docHeader = `${docTitle}\n${assignTopic ? `Topic: ${assignTopic}\n` : ''}${assignSyllabus ? `Syllabus Reference: ${assignSyllabus.slice(0, 500)}\n` : ''}Total Students: ${assignCount}\n${'='.repeat(50)}\n\n`;
+                    const docBody = normalized
+                        .map((a: any) => `${a.student} - ${a.assignment}: ${a.title}\nInstructions: ${a.instructions}\nDeliverables: ${a.deliverables}`)
+                        .join('\n\n');
+                    const docContent = docHeader + docBody;
+
+                    const sheetValues: string[][] = [
+                        ['Student', 'Assignment', 'Pair', 'Title', 'Instructions', 'Deliverables'],
+                        ...normalized.map((a: any) => [a.student, a.assignment, a.pairLabel, a.title, a.instructions, a.deliverables]),
+                    ];
+
+                    const csvEscape = (cell: string) => `"${String(cell).replace(/"/g, '""')}"`;
+                    const csvContent = sheetValues.map((row) => row.map(csvEscape).join(',')).join('\n');
+
+                    const summaryLines = normalized
+                        .map((a: any) => `${a.student} - ${a.assignment}: ${a.title}\n  ${a.instructions}\n  Deliverables: ${a.deliverables}`)
+                        .join('\n\n');
+
+                    aiResponseText = `${docTitle}\n\n${summaryLines}`;
+                    assignmentFields = {
+                        docTitle,
+                        docContent,
+                        sheetValues,
+                        csvContent,
+                        assignments: normalized,
+                        studentCount: assignCount,
+                        wantsDoc: wantsDoc ? 'true' : 'false',
+                        wantsSheet: wantsSheet ? 'true' : 'false',
+                        outputFormat: rawOutputFmt,
+                    };
+                }
+
                 return {
                     text: aiResponseText,
                     ...parsedJsonFields,
+                    ...assignmentFields,
                     memory_context_used: !!sessionId,
                     memory_error: memoryError,
                     tools_used: agentTools?.length || 0,
@@ -2088,13 +2198,84 @@ registry.register({
     category: "utility",
     actions: [
         {
+            id: "create_sheet",
+            name: "Create & Populate Sheet",
+            description: "Create a new Google Spreadsheet (Excel-compatible) and populate rows",
+            execute: async (config, input) => {
+                const accessToken = config.accessToken || input?.env?.GOOGLE_ACCESS_TOKEN;
+                const { title, sheetName, values, rowData } = config;
+                if (!accessToken) throw new Error("Google Access Token is required (connect Google in Integrations)");
+
+                const tabName = sheetName || "Assignments";
+                const createRes = await fetch("https://sheets.googleapis.com/v4/spreadsheets", {
+                    method: "POST",
+                    headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        properties: { title: title || "Teacher Assignments" },
+                        sheets: [{ properties: { title: tabName } }],
+                    }),
+                });
+                if (!createRes.ok) {
+                    const error = await createRes.json().catch(() => ({}));
+                    throw new Error(`Sheets Create Error: ${error.error?.message || createRes.statusText}`);
+                }
+                const sheetMeta = await createRes.json();
+                const spreadsheetId = sheetMeta.spreadsheetId;
+                const url = sheetMeta.spreadsheetUrl || `https://docs.google.com/spreadsheets/d/${spreadsheetId}/edit`;
+
+                let finalValues: any = values;
+                if (!finalValues && rowData) {
+                    finalValues = typeof rowData === 'string' ? JSON.parse(rowData) : rowData;
+                    if (!Array.isArray(finalValues)) {
+                        finalValues = Object.values(finalValues);
+                    }
+                }
+                if (typeof finalValues === 'string') {
+                    finalValues = JSON.parse(finalValues);
+                }
+                if (typeof finalValues === 'string') {
+                    finalValues = JSON.parse(finalValues);
+                }
+
+                let rowsWritten = 0;
+                if (Array.isArray(finalValues) && finalValues.length > 0) {
+                    const valuesToSubmit = Array.isArray(finalValues[0]) ? finalValues : [finalValues];
+                    const appendRes = await fetch(
+                        `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(tabName)}:append?valueInputOption=USER_ENTERED`,
+                        {
+                            method: "POST",
+                            headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
+                            body: JSON.stringify({ values: valuesToSubmit }),
+                        }
+                    );
+                    if (!appendRes.ok) {
+                        const error = await appendRes.json().catch(() => ({}));
+                        throw new Error(`Sheets Populate Error: ${error.error?.message || appendRes.statusText}`);
+                    }
+                    rowsWritten = valuesToSubmit.length;
+                }
+
+                return {
+                    ...sheetMeta,
+                    spreadsheetId,
+                    url,
+                    rowsWritten,
+                    text: `Google Sheet (Excel-ready) created (${rowsWritten} rows): ${url}`,
+                };
+            },
+        },
+        {
             id: "append_row",
             name: "Append Row",
             description: "Append a row to a Google Sheet",
             execute: async (config, input) => {
                 const accessToken = config.accessToken || input?.env?.GOOGLE_ACCESS_TOKEN;
-                const { spreadsheetId, range, values, rowData } = config;
+                const { spreadsheetId, range, values, rowData, title } = config;
                 if (!accessToken) throw new Error("Google Access Token is required");
+                if (!spreadsheetId && title) {
+                    const createAction = registry.getIntegration("google_sheets")?.actions.find((a) => a.id === "create_sheet");
+                    if (createAction) return await createAction.execute(config, input);
+                }
                 if (!spreadsheetId) throw new Error("Spreadsheet ID is required");
 
                 // Handle both 'values' (array) and 'rowData' (object)
@@ -2249,7 +2430,8 @@ registry.register({
                     });
                 }
 
-                return { ...doc, url: `https://docs.google.com/document/d/${doc.documentId}/edit` };
+                const docUrl = `https://docs.google.com/document/d/${doc.documentId}/edit`;
+                return { ...doc, url: docUrl, text: `Google Doc created: ${docUrl}` };
             },
         },
         {

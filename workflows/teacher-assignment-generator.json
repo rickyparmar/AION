@@ -1,0 +1,222 @@
+{
+  "name": "Teacher Unique Assignment Generator",
+  "nodes": [
+    {
+      "id": "22222222-2222-4222-8222-222222222201",
+      "type": "custom",
+      "position": { "x": 420, "y": 30 },
+      "data": {
+        "label": "Teacher Intake Form",
+        "type": "trigger",
+        "config": {
+          "integrationId": "form_trigger",
+          "actionId": "on_submit",
+          "rfType": "custom",
+          "originalType": "trigger",
+          "data": {
+            "formTitle": "Teacher Unique Assignment Generator",
+            "formDescription": "Enter a Topic or Syllabus and Student Count to generate unique assignments per student and export to Google Docs or Google Sheets (Excel).",
+            "fields": "[{\"name\":\"topic\",\"label\":\"Topic / Subject\",\"type\":\"text\",\"required\":false,\"placeholder\":\"e.g. DBMS Normalization & SQL Joins\"},{\"name\":\"syllabus\",\"label\":\"Syllabus / Units (Optional)\",\"type\":\"textarea\",\"required\":false,\"placeholder\":\"Paste unit syllabus or key topics...\"},{\"name\":\"studentCount\",\"label\":\"Number of Students\",\"type\":\"number\",\"required\":true,\"defaultValue\":\"5\",\"placeholder\":\"5\"},{\"name\":\"outputFormat\",\"label\":\"Output Format\",\"type\":\"select\",\"required\":true,\"options\":[\"both\",\"doc\",\"sheet\"],\"defaultValue\":\"both\"}]"
+          }
+        }
+      }
+    },
+    {
+      "id": "22222222-2222-4222-8222-222222222202",
+      "type": "custom",
+      "position": { "x": 80, "y": 200 },
+      "data": {
+        "label": "Groq Chat Model",
+        "type": "chat_model",
+        "config": {
+          "integrationId": "groq",
+          "actionId": "model",
+          "rfType": "custom",
+          "originalType": "chat_model",
+          "data": {
+            "model": "qwen/qwen3.8-27b"
+          }
+        }
+      }
+    },
+    {
+      "id": "22222222-2222-4222-8222-222222222203",
+      "type": "ai_agent",
+      "position": { "x": 420, "y": 200 },
+      "data": {
+        "label": "AI Assignment Generator",
+        "type": "ai_action",
+        "config": {
+          "integrationId": "groq",
+          "actionId": "agent",
+          "rfType": "ai_agent",
+          "originalType": "ai_action",
+          "strictAssignments": true,
+          "skipMemory": true,
+          "topic": "Database Management Systems: Normalization & SQL Joins",
+          "syllabus": "",
+          "studentCount": 5,
+          "outputFormat": "both",
+          "data": {
+            "model": "qwen/qwen3.8-27b",
+            "strictAssignments": true,
+            "skipMemory": true,
+            "topic": "Database Management Systems: Normalization & SQL Joins",
+            "syllabus": "",
+            "studentCount": 5,
+            "outputFormat": "both",
+            "systemPrompt": "You are an expert university instructor. Create unique, plagiarism-resistant individual assignments from the provided Topic and/or Syllabus for each student so no two students receive the same prompt.",
+            "userPrompt": "Create {{studentCount}} different assignments mapped Student 1 - Assignment 1 through Student {{studentCount}} - Assignment {{studentCount}}.\n\nTopic: {{topic}}\nSyllabus:\n{{syllabus}}"
+          }
+        }
+      }
+    },
+    {
+      "id": "22222222-2222-4222-8222-222222222204",
+      "type": "custom",
+      "position": { "x": 420, "y": 370 },
+      "data": {
+        "label": "Retry Invalid JSON",
+        "type": "retry",
+        "config": {
+          "integrationId": "retry",
+          "actionId": "retry",
+          "rfType": "retry",
+          "originalType": "retry",
+          "data": {
+            "maxAttempts": 2,
+            "delay": 2
+          }
+        }
+      }
+    },
+    {
+      "id": "22222222-2222-4222-8222-222222222205",
+      "type": "if_else",
+      "position": { "x": 160, "y": 540 },
+      "data": {
+        "label": "Export Google Docs?",
+        "type": "logic_gate",
+        "config": {
+          "integrationId": "if_else",
+          "actionId": "condition",
+          "rfType": "if_else",
+          "originalType": "logic_gate",
+          "data": {
+            "leftValue": "{{AI Assignment Generator.wantsDoc}}",
+            "operator": "equals",
+            "rightValue": "true"
+          }
+        }
+      }
+    },
+    {
+      "id": "22222222-2222-4222-8222-222222222206",
+      "type": "if_else",
+      "position": { "x": 680, "y": 540 },
+      "data": {
+        "label": "Export Excel / Sheet?",
+        "type": "logic_gate",
+        "config": {
+          "integrationId": "if_else",
+          "actionId": "condition",
+          "rfType": "if_else",
+          "originalType": "logic_gate",
+          "data": {
+            "leftValue": "{{AI Assignment Generator.wantsSheet}}",
+            "operator": "equals",
+            "rightValue": "true"
+          }
+        }
+      }
+    },
+    {
+      "id": "22222222-2222-4222-8222-222222222207",
+      "type": "custom",
+      "position": { "x": 160, "y": 720 },
+      "data": {
+        "label": "Create Google Doc",
+        "type": "api_action",
+        "config": {
+          "integrationId": "google_docs",
+          "actionId": "create_doc",
+          "rfType": "custom",
+          "originalType": "api_action",
+          "data": {
+            "title": "{{AI Assignment Generator.docTitle}}",
+            "content": "{{AI Assignment Generator.docContent}}"
+          }
+        }
+      }
+    },
+    {
+      "id": "22222222-2222-4222-8222-222222222208",
+      "type": "custom",
+      "position": { "x": 680, "y": 720 },
+      "data": {
+        "label": "Create Google Sheet (Excel)",
+        "type": "api_action",
+        "config": {
+          "integrationId": "google_sheets",
+          "actionId": "create_sheet",
+          "rfType": "custom",
+          "originalType": "api_action",
+          "data": {
+            "title": "{{AI Assignment Generator.docTitle}}",
+            "sheetName": "Assignments",
+            "values": "{{AI Assignment Generator.sheetValues}}"
+          }
+        }
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "22222222-2222-4222-8222-eeeeeeeeee01",
+      "source": "22222222-2222-4222-8222-222222222201",
+      "target": "22222222-2222-4222-8222-222222222203",
+      "animated": true
+    },
+    {
+      "id": "22222222-2222-4222-8222-eeeeeeeeee02",
+      "source": "22222222-2222-4222-8222-222222222202",
+      "target": "22222222-2222-4222-8222-222222222203",
+      "targetHandle": "chat_model",
+      "animated": true
+    },
+    {
+      "id": "22222222-2222-4222-8222-eeeeeeeeee03",
+      "source": "22222222-2222-4222-8222-222222222203",
+      "target": "22222222-2222-4222-8222-222222222204",
+      "animated": true
+    },
+    {
+      "id": "22222222-2222-4222-8222-eeeeeeeeee04",
+      "source": "22222222-2222-4222-8222-222222222204",
+      "target": "22222222-2222-4222-8222-222222222205",
+      "animated": true
+    },
+    {
+      "id": "22222222-2222-4222-8222-eeeeeeeeee05",
+      "source": "22222222-2222-4222-8222-222222222204",
+      "target": "22222222-2222-4222-8222-222222222206",
+      "animated": true
+    },
+    {
+      "id": "22222222-2222-4222-8222-eeeeeeeeee06",
+      "source": "22222222-2222-4222-8222-222222222205",
+      "target": "22222222-2222-4222-8222-222222222207",
+      "sourceHandle": "true",
+      "label": "Doc Enabled",
+      "animated": true
+    },
+    {
+      "id": "22222222-2222-4222-8222-eeeeeeeeee07",
+      "source": "22222222-2222-4222-8222-222222222206",
+      "target": "22222222-2222-4222-8222-222222222208",
+      "sourceHandle": "true",
+      "label": "Excel/Sheet Enabled",
+      "animated": true
+    }
+  ]
+}

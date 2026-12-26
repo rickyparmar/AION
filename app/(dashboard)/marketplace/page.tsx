@@ -24,12 +24,13 @@ import {
     Bot,
     Package,
     RefreshCw,
-    Key
+    Key,
+    GraduationCap
 } from 'lucide-react';
 import Link from 'next/link';
 import { cn } from '@/lib/utils';
 
-const categories = ['All', 'HR', 'Lead Gen', 'Social Media', 'E-commerce', 'Utility', 'SaaS Sync', 'Support', 'Finance'];
+const categories = ['All', 'Education', 'HR', 'Lead Gen', 'Social Media', 'E-commerce', 'Utility', 'SaaS Sync', 'Support', 'Finance'];
 
 const SORT_OPTIONS = [
     { value: 'newest', label: 'Newest' },
@@ -40,6 +41,7 @@ const SORT_OPTIONS = [
 ];
 
 const categoryColors: Record<string, { color: string; bg: string; accent: string }> = {
+    'Education': { color: 'text-indigo-400', bg: 'bg-indigo-500/10', accent: 'border-indigo-500/30' },
     'HR': { color: 'text-teal-400', bg: 'bg-teal-500/10', accent: 'border-teal-500/30' },
     'Lead Gen': { color: 'text-sky-400', bg: 'bg-sky-500/10', accent: 'border-sky-500/30' },
     'Social Media': { color: 'text-violet-400', bg: 'bg-violet-500/10', accent: 'border-violet-500/30' },
@@ -51,6 +53,7 @@ const categoryColors: Record<string, { color: string; bg: string; accent: string
 };
 
 const categoryIcons: Record<string, React.ComponentType<{ className?: string }>> = {
+    'Education': GraduationCap,
     'HR': Users,
     'Lead Gen': Globe,
     'Social Media': MessageCircle,
